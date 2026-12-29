@@ -8,6 +8,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -43,7 +44,7 @@ class OrderService {
     Order place(UUID customerId, Basket basket, UUID key) {
         var first = placedWith(customerId, key);
         if (first.isPresent()) {
-            return first.get();
+            return sameAs(basket, first.get());
         }
         var menu = menus.menuOf(basket.restaurantId()).orElseThrow(() -> new ApiException(
                 HttpStatus.UNPROCESSABLE_CONTENT, "RESTAURANT_NOT_FOUND", "There is no such restaurant."));
@@ -61,8 +62,22 @@ class OrderService {
             return orders.save(order);
         } catch (DataIntegrityViolationException e) {
             // Both requests arrived at the same moment. The database let only one through.
-            return placedWith(customerId, key).orElseThrow(() -> e);
+            return sameAs(basket, placedWith(customerId, key).orElseThrow(() -> e));
         }
+    }
+
+    /** A known key with a different basket: the customer changed something after an answer got lost. Never guess. */
+    private static Order sameAs(Basket basket, Order first) {
+        var quantities = first.lines().stream().collect(Collectors.toMap(OrderLine::menuItemId, OrderLine::quantity));
+        if (first.restaurantId().equals(basket.restaurantId()) && quantities.equals(basket.quantities())
+                && first.deliveryAddress().equals(basket.deliveryAddress())
+                && Objects.equals(first.driverNote(), basket.driverNote())) {
+            return first;
+        }
+        var e = new ApiException(HttpStatus.CONFLICT, "ORDER_ALREADY_PLACED",
+                "Your first try did go through, so this order was already placed, without your latest changes.");
+        e.getBody().setProperty("orderId", first.id());
+        throw e;
     }
 
     private Optional<Order> placedWith(UUID customerId, UUID key) {

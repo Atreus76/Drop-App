@@ -4,6 +4,7 @@ import { api, h, money, say } from './lib.js';
 
 const app = document.getElementById('app');
 let me = null;
+let sayAfterMove = null; // a message that belongs on the next page
 
 const isOwner = () => me?.roles.includes('RESTAURANT');
 
@@ -62,7 +63,9 @@ async function menuPage(id) {
   const draw = () => {
     const mine = basket.get();
     const lines = mine.restaurantId === menu.restaurant.id ? mine.lines : [];
-    side.replaceChildren(h('h2', {}, 'Your basket'), ...(lines.length === 0
+    const elsewhere = mine.lines.length > 0 && lines.length === 0 &&
+      h('p', { class: 'quiet' }, `You have a basket at ${mine.restaurantName}. Adding a dish here replaces it with a new basket.`);
+    side.replaceChildren(h('h2', {}, 'Your basket'), ...(lines.length === 0 && elsewhere ? [elsewhere] : lines.length === 0
       ? [h('p', { class: 'quiet' }, 'Nothing here yet. Add a dish to start your order.')]
       : [...lines.map((l) => h('div', { class: 'basket-line' },
           h('div', { class: 'grow' }, h('strong', {}, l.name), h('div', { class: 'quiet' }, money(l.price * l.quantity))),
@@ -120,6 +123,12 @@ async function checkout() {
     } catch (e) {
       say(e.message);
       button.disabled = false;
+      if (e.code === 'ORDER_ALREADY_PLACED') {
+        basket.clear();
+        sayAfterMove = e.message;
+        location.hash = `#/orders/${e.problem.orderId}`;
+        return;
+      }
       // The menu page takes over the new prices and explains the change.
       if (['PRICE_CHANGED', 'ITEM_UNAVAILABLE', 'ITEM_NOT_ON_MENU'].includes(e.code)) location.hash = `#/restaurants/${restaurantId}`;
     }
@@ -280,5 +289,11 @@ if (isLoggedIn()) {
   me = await api('GET', '/me').catch(() => null);
   if (isOwner() && (back === '#/' || back === '')) history.replaceState(null, '', '#/my-menu');
 }
-window.addEventListener('hashchange', () => { document.getElementById('message').className = ''; show(); });
+window.addEventListener('hashchange', async () => {
+  document.getElementById('message').className = '';
+  const text = sayAfterMove;
+  sayAfterMove = null;
+  await show();
+  if (text) say(text);
+});
 show();

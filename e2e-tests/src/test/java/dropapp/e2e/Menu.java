@@ -4,10 +4,19 @@ import static dropapp.e2e.Api.*;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /** Menu steps shared by the menu and order tests. Each test adds its own dishes, so tests do not disturb each other. */
 final class Menu {
+    static {
+        // Leave the demo menu as it was. A dish that a test removed itself answers 404 here, which is fine.
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> Menu.added.forEach((path, owner) -> call(owner, "DELETE", path, null))));
+    }
+
+    private static final Map<String, User> added = new ConcurrentHashMap<>();
+
     /** The restaurant an owner may edit: found by trying, so the tests need no fixed ids. */
     static String restaurantOf(User owner) {
         for (JsonNode restaurant : get(User.CUSTOMER, RESTAURANTS).json()) {
@@ -24,7 +33,9 @@ final class Menu {
     static String add(User owner, String restaurant, String name, long price) {
         Reply reply = call(owner, "POST", items(restaurant), dish(name, price));
         assertThat(reply.status()).as(reply.toString()).isEqualTo(201);
-        return reply.json().get("id").asText();
+        String id = reply.json().get("id").asText();
+        added.put(item(restaurant, id), owner);
+        return id;
     }
 
     static void change(User owner, String restaurant, String item, Object change) {

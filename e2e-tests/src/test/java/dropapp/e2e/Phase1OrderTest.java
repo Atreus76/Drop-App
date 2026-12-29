@@ -4,10 +4,14 @@ import static dropapp.e2e.Api.*;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.Executors;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -150,6 +154,43 @@ class Phase1OrderTest {
     @DisplayName("P1-31 only a customer places an order")
     void onlyCustomersOrder(User user, int expected) {
         assertThat(call(user, "POST", ORDERS, order(mine, List.of(line(pho, 1)))).status()).isEqualTo(expected);
+    }
+
+    @Test
+    @DisplayName("P1-39 sending an order again with the same key does not order twice")
+    void repeatedOrder() throws Exception {
+        var body = order(mine, List.of(line(pho, 1)));
+        var key = Map.of("Idempotency-Key", UUID.randomUUID().toString());
+        String token = token(User.CUSTOMER);
+        List<String> before = ids(User.CUSTOMER);
+        try (var threads = Executors.newFixedThreadPool(8)) {
+            var replies = threads.invokeAll(Collections.nCopies(8,
+                    (Callable<Reply>) () -> callWithToken(token, "POST", ORDERS, body, key)));
+            var orders = new HashSet<JsonNode>();
+            for (var reply : replies) {
+                assertThat(reply.get().status()).as(reply.get().toString()).isEqualTo(201);
+                orders.add(reply.get().json());
+            }
+            assertThat(orders).as("everyone gets the same order").hasSize(1);
+            String id = orders.iterator().next().get("id").asText();
+            assertThat(ids(User.CUSTOMER)).contains(id).filteredOn(o -> !before.contains(o)).containsExactly(id);
+            // Another customer with the same key has nothing to do with it.
+            Reply other = callWithToken(token(User.OTHER_CUSTOMER), "POST", ORDERS, body, key);
+            assertThat(other.status()).isEqualTo(201);
+            assertThat(other.json().get("id").asText()).isNotEqualTo(id);
+        }
+    }
+
+    @Test
+    @DisplayName("P1-40 the same key with a different order is refused, not answered with the old order")
+    void reusedKey() {
+        String token = token(User.CUSTOMER);
+        var key = Map.of("Idempotency-Key", UUID.randomUUID().toString());
+        var body = new HashMap<>(order(mine, List.of(line(pho, 1))));
+        assertThat(callWithToken(token, "POST", ORDERS, body, key).status()).isEqualTo(201);
+        body.put("deliveryAddress", "1 Tràng Tiền, Hà Nội");
+        Reply reply = callWithToken(token, "POST", ORDERS, body, key);
+        assertThat(reply.status()).as(reply.toString()).isIn(409, 422);
     }
 
     @Test

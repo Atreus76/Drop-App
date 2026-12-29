@@ -72,6 +72,28 @@ Done when: *a customer places an order, and later menu changes do not alter it.*
 | P1-36 | Price changes between the basket and the order | 409, no order created, so the customer never pays a total they did not see | Tester | auto |
 | P1-37 | Two people edit different fields of one dish at the same moment | A confirmed edit is never undone (a 409 for one of them is fine) | Tester | auto |
 | P1-38 | Text with a NUL character in a dish or an address | 400, not 500 | Tester | auto |
+### Repeated orders
+
+| ID | Case | Expected | Source | How |
+|---|---|---|---|---|
+| P1-39 | The same order is sent 8 times at once with one idempotency key | One order; everyone gets that order | Tester | auto |
+| P1-40 | The same key is sent with a different order | 409 or 422, so nobody believes that the change was accepted | Tester | auto |
+
+### Web pages
+
+These run in a real browser: `web/web.test.cjs`.
+
+| ID | Case | Expected | Source | How |
+|---|---|---|---|---|
+| W1-01 | Order from menu to confirmation, logging in on the way | Basket survives the login; the order page is right, also after the dish changes | Plan | auto |
+| W1-02 | The price changes during checkout | Nothing is ordered; the customer is told and sees the new total | Tester | auto |
+| W1-03 | Double click on "Place order" | One order | Tester | auto |
+| W1-04 | The answer gets lost; the customer corrects the address and tries again | One order, and the customer knows which address it goes to | Tester | auto |
+| W1-05 | Choosing a dish from a second restaurant | The first basket is not emptied without a word | Tester | auto |
+| W1-06 | Owner changes prices and availability, adds a dish, types wrong prices | Correct changes are saved, wrong ones explained | Plan | auto |
+| W1-07 | A dish name contains HTML | Shown as text | Tester | auto |
+| W1-08 | Log out, then log in again | The password is asked again | Tester | auto |
+| W1-09 | Every page on a phone (375 wide) | No sideways scrolling | Tester | auto |
 
 ## Phase 2: First saga
 

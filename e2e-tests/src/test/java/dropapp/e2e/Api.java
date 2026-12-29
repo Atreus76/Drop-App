@@ -111,12 +111,17 @@ final class Api {
     }
 
     static Reply callWithToken(String token, String method, String path, Object body) {
+        return callWithToken(token, method, path, body, Map.of());
+    }
+
+    static Reply callWithToken(String token, String method, String path, Object body, Map<String, String> headers) {
         try {
             var request = HttpRequest.newBuilder(URI.create(GATEWAY + path)).method(method,
                     body == null ? BodyPublishers.noBody() : BodyPublishers.ofString(JSON.writeValueAsString(body)));
             if (body != null) {
                 request.header("Content-Type", "application/json");
             }
+            headers.forEach(request::header);
             if (token != null) {
                 request.header("Authorization", "Bearer " + token);
             }

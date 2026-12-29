@@ -11,5 +11,13 @@ mvn test -Dtest='Phase0*'                 # one phase
 mvn test -DexcludedGroups=outage          # leave the containers alone
 ```
 
+The web pages are tested in a real browser:
+
+```
+cd e2e-tests/web
+npm install && npx playwright install chromium
+npm test
+```
+
 Addresses, users, paths and field names are all in `Api.java`.
 Set `GATEWAY_URL`, `KEYCLOAK_URL`, `KEYCLOAK_REALM`, `KEYCLOAK_CLIENT` or `TEST_PASSWORD` to override the defaults.

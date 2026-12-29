@@ -37,7 +37,8 @@ Amounts are whole đồng. IDs are UUIDs. Times are ISO 8601 in UTC.
 compared with the result, so that nobody pays a price they have not seen.
 
 To make trying again safe, send a header `Idempotency-Key` with a new UUID per order. If the same customer repeats a key,
-they get the first order again and nothing new is ordered. The header is optional.
+they get the first order again and nothing new is ordered. If the request differs from that order, the answer is 409
+`ORDER_ALREADY_PLACED` with the first order's `orderId`. The header is optional.
 
 **order**: `{id, number, status, restaurantId, restaurantName, items: [{menuItemId, name, unitPrice, quantity, lineTotal}],
 foodTotal, deliveryFee, total, deliveryAddress, driverNote, placedAt}`
@@ -55,6 +56,7 @@ role: those have an empty body and a `WWW-Authenticate` header.
 | 404 | `RESTAURANT_NOT_FOUND`, `ITEM_NOT_FOUND`, `ORDER_NOT_FOUND` | It does not exist, or the order is another customer's |
 | 409 | `ITEM_UNAVAILABLE` | A dish is not on sale |
 | 409 | `PRICE_CHANGED` | The total differs from `expectedTotal` |
+| 409 | `ORDER_ALREADY_PLACED` | The idempotency key belongs to an order that differs. Has an `orderId` |
 | 422 | `RESTAURANT_NOT_FOUND`, `ITEM_NOT_ON_MENU` | The order names something that is not there |
 | 503 | `RESTAURANT_SERVICE_UNAVAILABLE` | The menu could not be read. Nothing was ordered |
 | 503 | `SERVICE_UNAVAILABLE` | The gateway could not reach a service |

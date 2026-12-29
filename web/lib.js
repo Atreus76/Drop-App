@@ -19,6 +19,7 @@ export class ApiError extends Error {
     super(problem?.detail ?? 'Something went wrong. Please try again.');
     this.status = status;
     this.code = problem?.code;
+    this.problem = problem;
   }
 }
 
