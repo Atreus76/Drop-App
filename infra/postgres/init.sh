@@ -13,3 +13,4 @@ SQL
 create restaurant "$RESTAURANT_DB_PASSWORD"
 create orders "$ORDER_DB_PASSWORD"
 create payment "$PAYMENT_DB_PASSWORD"
+create delivery "$DELIVERY_DB_PASSWORD"

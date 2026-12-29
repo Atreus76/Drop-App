@@ -22,7 +22,8 @@ class SentMessages {
         this.json = json;
     }
 
-    @KafkaListener(groupId = "test", topics = {Topics.PAYMENT_COMMANDS, Topics.RESTAURANT_COMMANDS, Topics.ORDER_EVENTS})
+    @KafkaListener(groupId = "test", topics = {Topics.PAYMENT_COMMANDS, Topics.RESTAURANT_COMMANDS,
+            Topics.DELIVERY_COMMANDS, Topics.ORDER_EVENTS})
     void collect(ConsumerRecord<String, String> record) {
         all.add(json.readValue(record.value(), Message.class));
     }

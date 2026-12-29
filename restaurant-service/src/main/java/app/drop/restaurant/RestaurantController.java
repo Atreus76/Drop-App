@@ -1,5 +1,6 @@
 package app.drop.restaurant;
 
+import app.drop.messages.Location;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.NotNull;
@@ -93,9 +94,9 @@ class RestaurantController {
                       Boolean available) {
     }
 
-    record RestaurantView(UUID id, String name, String description) {
+    record RestaurantView(UUID id, String name, String description, Location location) {
         static RestaurantView of(Restaurant r) {
-            return new RestaurantView(r.id(), r.name(), r.description());
+            return new RestaurantView(r.id(), r.name(), r.description(), r.location());
         }
     }
 

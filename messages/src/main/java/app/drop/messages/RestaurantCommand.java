@@ -21,7 +21,8 @@ public sealed interface RestaurantCommand extends Message {
         }
     }
 
-    record StartCooking(UUID orderId) implements RestaurantCommand {
+    /** @param driverName who will collect the food */
+    record StartCooking(UUID orderId, String driverName) implements RestaurantCommand {
     }
 
     /** Safe to repeat, and safe when there is no ticket. */

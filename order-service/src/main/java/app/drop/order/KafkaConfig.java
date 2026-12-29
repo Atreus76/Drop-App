@@ -32,7 +32,8 @@ class KafkaConfig {
     /** The topics this service reads or writes. Creating one that exists does nothing. */
     @Bean
     NewTopics topics() {
-        return new NewTopics(Stream.of(Topics.PAYMENT_COMMANDS, Topics.RESTAURANT_COMMANDS, Topics.ORDER_REPLIES, Topics.ORDER_EVENTS)
+        return new NewTopics(Stream.of(Topics.PAYMENT_COMMANDS, Topics.RESTAURANT_COMMANDS, Topics.DELIVERY_COMMANDS,
+                        Topics.ORDER_REPLIES, Topics.DELIVERY_EVENTS, Topics.ORDER_EVENTS)
                 .flatMap(topic -> Stream.of(topic, deadLetters(topic)))
                 .map(topic -> TopicBuilder.name(topic).partitions(PARTITIONS).build())
                 .toArray(NewTopic[]::new));

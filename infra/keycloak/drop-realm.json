@@ -17,6 +17,9 @@
       },
       {
         "name": "ADMIN"
+      },
+      {
+        "name": "DRIVER_SIMULATOR"
       }
     ]
   },
@@ -71,6 +74,40 @@
       "publicClient": true,
       "standardFlowEnabled": false,
       "directAccessGrantsEnabled": true,
+      "protocolMappers": [
+        {
+          "name": "roles",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "config": {
+            "claim.name": "roles",
+            "jsonType.label": "String",
+            "multivalued": "true",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "userinfo.token.claim": "false"
+          }
+        },
+        {
+          "name": "drop-api audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "drop-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "driver-simulator",
+      "name": "Plays the fake drivers",
+      "publicClient": false,
+      "secret": "driver-simulator",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
       "protocolMappers": [
         {
           "name": "roles",
@@ -211,6 +248,14 @@
       ],
       "realmRoles": [
         "ADMIN"
+      ]
+    },
+    {
+      "username": "service-account-driver-simulator",
+      "enabled": true,
+      "serviceAccountClientId": "driver-simulator",
+      "realmRoles": [
+        "DRIVER_SIMULATOR"
       ]
     }
   ]
