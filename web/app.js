@@ -57,7 +57,11 @@ async function menuPage(id) {
   if (basket.match(menu)) say('The menu changed, so we updated your basket.');
   const side = h('aside', { 'aria-label': 'Your basket', class: 'panel stack' });
   const change = (item, by) => {
+    const before = basket.get();
     basket.change(menu.restaurant, item, by);
+    if (before.lines.length > 0 && before.restaurantId !== menu.restaurant.id) {
+      say(`This is a new basket. It replaces the one at ${before.restaurantName}.`);
+    }
     draw();
   };
   const draw = () => {
