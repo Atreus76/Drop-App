@@ -117,6 +117,7 @@ class Phase3DriverTest {
         assertThat(first.job(order, "decline")).isEqualTo(204);
         second.awaitOffer(order);
         assertThat(first.job(order, "accept")).as("declined").isEqualTo(409);
+        third.at(1.5); // still there; after 5 silent seconds nobody would ask them
         third.awaitOffer(order); // the second one never answers
         assertThat(second.job(order, "accept")).as("too late").isEqualTo(409);
         assertThat(third.job(order, "accept")).isEqualTo(204);

@@ -1,4 +1,4 @@
-# Test cases: phase 0 and phase 1
+# Test cases: phases 0 to 3
 
 These tests treat the platform as a black box. They call the gateway of the running
 Docker Compose stack, as a real client would, and never a service directly (except to
@@ -180,7 +180,9 @@ container and play the drivers themselves.
 | P3-23 | A stray ReleaseDriver after the pick-up | Put aside in `delivery.commands.dead`; the driver keeps the job and can deliver | Tester | auto |
 | P3-24 | 100 simulated drivers, 50 orders within a few seconds, everything accepted | All DELIVERED; the money check below holds; all drivers end AVAILABLE | Plan | auto |
 | P3-25 | All failure tests of phase 2 again, with the driver step in between | Same results | Plan | auto |
+| P3-26 | Postgres and Kafka restart together, 12 times | Every service still answers (D9: they froze on virtual threads) | Tester | check |
 | W3-01 | In the browser: the customer follows an order until it is delivered | Shows the driver's name, the pick-up and the delivery without a reload | Plan | auto |
+| W3-02 | A customer opens the driver page | Told that it is for drivers; no link to it | Tester | auto |
 
 After every case: the money check of phase 2, and each driver is BUSY exactly when they have an order that is
 CHARGING or CONFIRMED.
