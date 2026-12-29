@@ -33,5 +33,18 @@ final class Compose {
         }
     }
 
+    /** Kills the copy of tracking-service behind this port. {@link #run} "start" brings it back. */
+    static void killCopy(int port) {
+        try {
+            var find = new ProcessBuilder("docker", "ps", "-q", "--filter", "publish=" + port).start();
+            String id = new String(find.getInputStream().readAllBytes()).strip();
+            if (id.isEmpty() || new ProcessBuilder("docker", "kill", id).start().waitFor() != 0) {
+                throw new AssertionError("no copy on port " + port);
+            }
+        } catch (java.io.IOException | InterruptedException e) {
+            throw new AssertionError(e);
+        }
+    }
+
     private Compose() {}
 }

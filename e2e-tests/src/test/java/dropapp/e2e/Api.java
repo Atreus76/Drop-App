@@ -115,8 +115,12 @@ final class Api {
     }
 
     static Reply callWithToken(String token, String method, String path, Object body, Map<String, String> headers) {
+        return callAt(GATEWAY, token, method, path, body, headers);
+    }
+
+    static Reply callAt(String host, String token, String method, String path, Object body, Map<String, String> headers) {
         try {
-            var request = HttpRequest.newBuilder(URI.create(GATEWAY + path)).method(method,
+            var request = HttpRequest.newBuilder(URI.create(host + path)).method(method,
                     body == null ? BodyPublishers.noBody() : BodyPublishers.ofString(JSON.writeValueAsString(body)));
             if (body != null) {
                 request.header("Content-Type", "application/json");

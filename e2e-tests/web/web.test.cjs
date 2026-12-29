@@ -57,18 +57,21 @@ async function toCheckout(item) {
 
 /** driver1 as a phone without a page: online at the restaurant, and never moving. */
 const RESTAURANT = { lat: 21.0285, lng: 105.8542 };
-const goOnline = () => api('driver1', 'PUT', '/driver/online', { name: 'Driver One', location: RESTAURANT });
+const here = async (at = RESTAURANT) => { await api('driver1', 'PUT', '/tracking/position', at); return api('driver1', 'GET', '/driver'); };
+const goOnline = async () => { await api('driver1', 'PUT', '/driver/online', { name: 'Driver One' }); await here(); };
 async function driverAccepts(orderId) {
   for (let i = 0; i < 60; i++) {
-    const { job } = await api('driver1', 'PUT', '/driver/location', RESTAURANT);
+    const { job } = await here();
     if (job?.orderId === orderId && job.status === 'OFFERED') return api('driver1', 'POST', `/driver/job/${orderId}/accept`);
+    // Left over from an earlier test.
+    if (job?.status === 'OFFERED') await api('driver1', 'POST', `/driver/job/${job.orderId}/decline`);
     await new Promise((r) => setTimeout(r, 200));
   }
   throw new Error('driver1 got no offer');
 }
 /** Leaves driver1 without a job for the next test. */
 async function finishJob() {
-  const { job } = await api('driver1', 'PUT', '/driver/location', RESTAURANT);
+  const { job } = await here();
   if (job?.status === 'ASSIGNED') await api('driver1', 'POST', `/driver/job/${job.orderId}/pickup`);
   if (job?.status !== 'OFFERED' && job) await api('driver1', 'POST', `/driver/job/${job.orderId}/deliver`);
   await api('driver1', 'POST', '/driver/offline');
@@ -90,6 +93,9 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   await context.close();
+  const { job } = await here(); // after a failure, driver1 may still have a job
+  if (job?.status === 'OFFERED') await api('driver1', 'POST', `/driver/job/${job.orderId}/decline`);
+  else if (job) await deliver({ id: job.orderId });
   assert.deepEqual(errors, [], 'no script errors on the page');
 });
 
@@ -420,4 +426,136 @@ test('W3-02 the driver page is only for drivers', async () => {
   await page.goto(`${HOME}/#/drive`);
   await page.getByRole('heading', { name: 'This page is for drivers' }).waitFor();
   assert.equal(await page.getByRole('link', { name: 'Deliveries' }).count(), 0);
+});
+
+const north = (km) => ({ lat: RESTAURANT.lat + km / 111.2, lng: RESTAURANT.lng });
+const rider = () => page.locator('.map .rider');
+const riderAt = () => rider().evaluate((e) => e.style.transform);
+/** An order that driver1 is bringing, open on the customer's page. */
+async function onTheWay(name) {
+  const o = await order(await dish(name, 65_000));
+  await page.getByRole('heading', { name: 'Waiting for the restaurant' }).waitFor();
+  await goOnline();
+  for (let i = 0; i < 40; i++) { // the restaurant hears of the order a moment later
+    const reply = await fetch(`${HOME}/api/restaurants/${MINE}/tickets/${o.id}/accept`, { method: 'POST', headers: { Authorization: `Bearer ${await token('owner1')}` } });
+    if (reply.status === 204) break;
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  await driverAccepts(o.id);
+  await page.getByRole('heading', { name: 'Your food is being cooked' }).waitFor();
+  return o;
+}
+async function deliver(o) {
+  await api('owner1', 'POST', `/restaurants/${MINE}/tickets/${o.id}/ready`);
+  for (let i = 0; i < 40; i++) {
+    const { job } = await here();
+    if (job?.foodReady) break;
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  await finishJob();
+}
+async function moves(to, timeout = 8000) {
+  const before = await riderAt();
+  await here(north(to));
+  await page.waitForFunction((old) => document.querySelector('.map .rider')?.style.transform !== old, before, { timeout });
+}
+
+test('W4-01, W4-04 the customer follows the driver on the map, also on a phone', async () => {
+  const o = await onTheWay('Phở');
+  await rider().waitFor();
+  await moves(0.3);
+  await moves(0.5);
+  assert.match(await page.locator('.map svg').getAttribute('aria-label'), /Driver One is \d\.\d km from the restaurant/);
+  assert.match(await page.locator('.map').innerText().catch(() => '') || await page.locator('.map').textContent(), /Bếp Cô Hạnh/);
+  await shot('map');
+  await page.setViewportSize({ width: 375, height: 800 });
+  await shot('phone-map');
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth) <= 375);
+  await deliver(o);
+  await page.getByRole('heading', { name: 'Enjoy your meal' }).waitFor();
+  await rider().waitFor({ state: 'detached' });
+  await shot('delivered');
+});
+
+test('W4-02 the connection is cut, and comes back', async () => {
+  let cut = false;
+  let server;
+  await page.routeWebSocket(/\/live$/, (ws) => {
+    if (cut) { ws.close({ code: 1011 }); return; }
+    server = ws;
+    ws.connectToServer();
+  });
+  const o = await onTheWay('Bún');
+  await rider().waitFor();
+  cut = true;
+  await server.close({ code: 1011 });
+  await page.getByText('We lost sight of your driver').waitFor();
+  await shot('lost');
+  cut = false;
+  await page.waitForTimeout(1000);
+  await moves(0.6, 15000);
+  await page.getByText('We lost sight of your driver').waitFor({ state: 'detached' });
+  await deliver(o);
+  await page.getByRole('heading', { name: 'Enjoy your meal' }).waitFor();
+});
+
+test('W4-03 without tracking the order page still works', async () => {
+  await page.routeWebSocket(/\/live$/, (ws) => ws.close({ code: 1011 }));
+  const o = await onTheWay('Nem');
+  await page.getByText('We lost sight of your driver').waitFor();
+  await deliver(o);
+  await page.getByRole('heading', { name: 'Enjoy your meal' }).waitFor();
+  assert.equal(await page.locator('.map-note').innerText(), '');
+});
+
+test('W4-05 the connection goes silent without closing', async () => {
+  let silent = false;
+  await page.routeWebSocket(/\/live$/, (ws) => {
+    const server = ws.connectToServer();
+    server.onMessage((m) => { if (!silent) ws.send(m); });
+    ws.onMessage((m) => { silent = false; server.send(m); }); // a new connection works
+  });
+  const o = await onTheWay('Chả');
+  await rider().waitFor();
+  silent = true;
+  let km = 0.3;
+  const beat = setInterval(() => { here(north(km += 0.05)).catch(() => {}); }, 2000);
+  try {
+    const before = await riderAt();
+    await page.waitForFunction((old) => document.querySelector('.map .rider')?.style.transform !== old
+      || document.querySelector('.map-note').textContent !== '', before, { timeout: 40000 });
+  } finally {
+    clearInterval(beat);
+    await deliver(o);
+  }
+});
+
+test('W4-06 the login token runs out while the customer watches', async () => {
+  const admin = await (await fetch(`${KEYCLOAK}/realms/master/protocol/openid-connect/token`, {
+    method: 'POST', body: new URLSearchParams({ grant_type: 'password', client_id: 'admin-cli', username: 'admin', password: 'admin' }),
+  })).json();
+  const lifespan = async (seconds) => assert.equal((await fetch(`${KEYCLOAK}/admin/realms/drop`, {
+    method: 'PUT', headers: { Authorization: `Bearer ${admin.access_token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ accessTokenLifespan: seconds }),
+  })).status, 204);
+  const closed = [];
+  let opened = 0;
+  page.on('websocket', () => opened++);
+  let o;
+  await lifespan(25);
+  try {
+    o = await onTheWay('Cơm');
+    await rider().waitFor();
+    const until = Date.now() + 32000;
+    for (let km = 0.2; Date.now() < until; km += 0.05) {
+      await here(north(km));
+      closed.push(await page.locator('.map-note').innerText());
+      await page.waitForTimeout(1500);
+    }
+    assert.ok(opened >= 2, 'the page connected again');
+    await moves(0.1, 15000);
+    assert.equal(await page.getByRole('button', { name: 'Log in' }).count(), 0);
+  } finally {
+    await lifespan(900);
+    if (o) await deliver(o);
+  }
 });

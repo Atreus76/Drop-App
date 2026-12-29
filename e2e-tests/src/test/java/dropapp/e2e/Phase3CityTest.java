@@ -19,7 +19,8 @@ import org.junit.jupiter.api.Test;
 class Phase3CityTest {
     @BeforeAll
     static void start() {
-        Compose.configure("delivery-service", Map.of("OFFER_TIME", "5s", "DRIVER_SILENCE", "10s"));
+        Compose.configure("delivery-service", Map.of("OFFER_TIME", "5s"));
+        Compose.configure("tracking-service", Map.of("DRIVER_SILENCE", "10s"));
         Compose.configure("driver-simulator", Map.of("DRIVERS", "100", "TICK_MS", "1000", "SPEED_KMH", "1500"));
         until(Duration.ofSeconds(30), () -> "drivers online: " + available(), () -> available() >= 100 ? true : null);
     }
@@ -28,6 +29,7 @@ class Phase3CityTest {
     static void stop() {
         Compose.configure("driver-simulator", Map.of("DRIVERS", "0"));
         Compose.configure("delivery-service", Map.of());
+        Compose.configure("tracking-service", Map.of());
     }
 
     static long available() {
@@ -36,7 +38,7 @@ class Phase3CityTest {
     }
 
     @Test
-    @DisplayName("P3-19, P3-24 50 orders, 100 drivers, and delivery-service is killed on the way")
+    @DisplayName("P3-19, P3-24, P4-20 50 orders, 100 drivers, delivery-service and one copy of tracking-service are killed on the way")
     void busyEvening() {
         var orders = new ArrayList<String>();
         for (int i = 0; i < 50; i++) {
@@ -46,6 +48,7 @@ class Phase3CityTest {
         orders.forEach(o -> assertThat(answer(o, "accept").status()).isEqualTo(204));
         Compose.run("kill", "delivery-service");
         Compose.run("start", "delivery-service");
+        Compose.killCopy(8091);
         var ready = new HashSet<String>();
         until(Duration.ofMinutes(3), () -> "not delivered: " + orders.stream().filter(o -> !status(o).equals("DELIVERED")).map(Saga::read).toList(), () -> {
             for (String order : orders) {
@@ -55,6 +58,7 @@ class Phase3CityTest {
             }
             return orders.stream().allMatch(o -> status(o).equals("DELIVERED")) ? true : null;
         });
+        Compose.run("start", "tracking-service");
         checkMoney(orders);
         Driver.checkNobodyIsStuck();
         assertThat(List.copyOf(ready)).hasSize(50);

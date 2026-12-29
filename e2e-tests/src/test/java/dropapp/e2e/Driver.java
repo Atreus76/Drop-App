@@ -60,15 +60,28 @@ record Driver(String id, String name) {
     }
 
     Driver online(double km) {
-        Reply reply = send("PUT", "/online", Map.of("name", name, "location", away(km)));
+        Reply reply = send("PUT", "/online", Map.of("name", name));
         assertThat(reply.status()).as(reply.toString()).isEqualTo(200);
+        report(away(km));
         return this;
     }
 
     JsonNode at(double km) {
-        Reply reply = send("PUT", "/location", away(km));
+        report(away(km));
+        Reply reply = send("GET", "", null);
         assertThat(reply.status()).as(reply.toString()).isEqualTo(200);
         return reply.json();
+    }
+
+    /** The position, which is also the sign of life. */
+    void report(Object point) {
+        Reply reply = position(GATEWAY, point);
+        assertThat(reply.status()).as(reply.toString()).isEqualTo(204);
+    }
+
+    /** @param copy the gateway, or one certain copy of tracking-service */
+    Reply position(String copy, Object point) {
+        return callAt(copy, simulatorToken(), "PUT", "/api/tracking/position", point, Map.of("X-Driver-Id", id));
     }
 
     int offline() {
