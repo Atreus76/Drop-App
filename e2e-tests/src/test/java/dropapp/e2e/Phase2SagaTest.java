@@ -18,14 +18,17 @@ import org.junit.jupiter.api.Test;
 /** The saga while every service is up. */
 class Phase2SagaTest {
     static Messages messages;
+    static Fleet fleet;
 
     @BeforeAll
     static void listen() {
         messages = new Messages();
+        fleet = new Fleet(60);
     }
 
     @AfterAll
     static void stop() throws Exception {
+        fleet.close();
         messages.close();
     }
 
@@ -119,7 +122,7 @@ class Phase2SagaTest {
     }
 
     @Test
-    @DisplayName("P2-17 the customer cancels at the moment the restaurant accepts")
+    @DisplayName("P2-17, P3-08 the customer cancels at the moment the restaurant accepts")
     void cancelMeetsAccept() throws Exception {
         var orders = new ArrayList<String>();
         for (int i = 0; i < 20; i++) {
@@ -130,7 +133,7 @@ class Phase2SagaTest {
         try (var threads = Executors.newCachedThreadPool()) {
             for (int i = 0; i < orders.size(); i++) {
                 String order = orders.get(i);
-                int headStart = i * 12; // the reply takes a moment to arrive, so give the accept more and more of a lead
+                int headStart = i * 25; // a driver has to accept too, which takes a moment, so give the accept more and more of a lead
                 awaitTicket(order, "NEW");
                 var replies = threads.invokeAll(List.<Callable<Reply>>of(
                         () -> callWithToken(owner, "POST", TICKETS + "/" + order + "/accept", null),

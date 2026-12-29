@@ -10,6 +10,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -17,12 +19,23 @@ import org.junit.jupiter.api.Test;
 /** Kills and stops containers in the middle of orders. */
 @Tag("outage")
 class Phase2CrashTest {
+    static Fleet fleet;
+
+    @BeforeAll
+    static void drive() {
+        fleet = new Fleet(50);
+    }
+
+    @AfterAll
+    static void stop() {
+        fleet.close();
+    }
 
     @Test
-    @DisplayName("P2-10, P2-12 each service is killed while orders are at every step")
+    @DisplayName("P2-10, P2-12, P3-19, P3-20 each service is killed while orders are at every step")
     void killedInTheMiddle() {
         var orders = new LinkedHashMap<String, String>();
-        for (String service : List.of("order-service", "payment-service", "restaurant-service")) {
+        for (String service : List.of("order-service", "payment-service", "restaurant-service", "delivery-service")) {
             var toAccept = new ArrayList<String>();
             for (int i = 0; i < 3; i++) {
                 String order = placeAndPay(GOOD_CARD);

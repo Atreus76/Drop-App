@@ -55,6 +55,25 @@ async function toCheckout(item) {
   await page.getByLabel('Card number').fill('4242 4242 4242 4242');
 }
 
+/** driver1 as a phone without a page: online at the restaurant, and never moving. */
+const RESTAURANT = { lat: 21.0285, lng: 105.8542 };
+const goOnline = () => api('driver1', 'PUT', '/driver/online', { name: 'Driver One', location: RESTAURANT });
+async function driverAccepts(orderId) {
+  for (let i = 0; i < 60; i++) {
+    const { job } = await api('driver1', 'PUT', '/driver/location', RESTAURANT);
+    if (job?.orderId === orderId && job.status === 'OFFERED') return api('driver1', 'POST', `/driver/job/${orderId}/accept`);
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  throw new Error('driver1 got no offer');
+}
+/** Leaves driver1 without a job for the next test. */
+async function finishJob() {
+  const { job } = await api('driver1', 'PUT', '/driver/location', RESTAURANT);
+  if (job?.status === 'ASSIGNED') await api('driver1', 'POST', `/driver/job/${job.orderId}/pickup`);
+  if (job?.status !== 'OFFERED' && job) await api('driver1', 'POST', `/driver/job/${job.orderId}/deliver`);
+  await api('driver1', 'POST', '/driver/offline');
+}
+
 before(async () => { browser = await chromium.launch(); });
 after(async () => {
   await browser.close();
@@ -263,12 +282,15 @@ test('W2-01 the customer watches while the restaurant accepts and cooks', async 
   await page.getByRole('heading', { name: 'Waiting for the restaurant' }).waitFor();
   assert.match(await text(), /On hold, not charged yet/);
   const board = await openBoard();
+  await goOnline();
   await board.getByRole('button', { name: `Accept order ${o.number}` }).click();
+  await driverAccepts(o.id);
   await page.getByRole('heading', { name: 'Your food is being cooked' }).waitFor(); // by itself, without a reload
   assert.match(await text(), /Charged to your card/);
   assert.equal(await page.getByRole('button', { name: 'Cancel order' }).count(), 0);
   await board.getByRole('button', { name: `Order ${o.number} is ready` }).click();
   await board.getByRole('button', { name: `Order ${o.number} is ready` }).waitFor({ state: 'detached' });
+  await finishJob();
   if (SHOTS) await board.screenshot({ path: `${SHOTS}/board.png` });
   await shot('cooking');
   await board.context().close();
@@ -343,4 +365,59 @@ test('W2-06 a slow press on the board counts', async () => {
   await board.mouse.up();
   await reject.waitFor({ state: 'detached' });
   await board.context().close();
+});
+
+test('W3-01 the driver takes a job, and customer and restaurant watch', async () => {
+  const other = await browser.newContext({ viewport: { width: 375, height: 800 } });
+  await other.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.abort());
+  const phone = await other.newPage();
+  phone.setDefaultTimeout(30000); // the driver needs time to get there
+  phone.on('pageerror', (e) => errors.push(`driver: ${e}`));
+  const fits = async (name) => {
+    if (SHOTS) await phone.screenshot({ path: `${SHOTS}/driver-${name}.png` });
+    assert.ok(await phone.evaluate(() => document.documentElement.scrollWidth) <= 375, `${name} is too wide`);
+  };
+  await phone.goto(HOME);
+  await phone.getByRole('button', { name: 'Log in' }).click();
+  await login('driver1', phone);
+  await phone.getByRole('button', { name: 'Go online' }).click();
+  await phone.getByRole('heading', { name: 'Waiting for an offer' }).waitFor();
+  await fits('waiting');
+
+  const o = await order(await dish('Bún chả', 65_000));
+  await page.getByRole('heading', { name: 'Waiting for the restaurant' }).waitFor();
+  const board = await openBoard();
+  await board.getByRole('button', { name: `Accept order ${o.number}` }).click();
+  await phone.getByRole('heading', { name: 'Take this delivery?' }).waitFor();
+  assert.match(await text(phone), /24 Hàng Bài/);
+  await fits('offer');
+  // A slow press must count, although the page refreshes in the meantime.
+  const box = await phone.getByRole('button', { name: 'Accept' }).boundingBox();
+  await phone.mouse.move(box.x + 20, box.y + 20);
+  await phone.mouse.down();
+  await phone.waitForTimeout(3500);
+  await phone.mouse.up();
+  await page.getByRole('heading', { name: 'Your food is being cooked' }).waitFor();
+  await phone.reload(); // the job survives
+  await board.getByRole('button', { name: `Order ${o.number} is ready` }).click();
+  await phone.getByRole('button', { name: 'I have the food' }).click();
+  await page.getByRole('heading', { name: /is on the way/ }).waitFor();
+  await shot('on-the-way');
+  await board.getByText(o.number).waitFor({ state: 'detached' });
+  await phone.getByRole('button', { name: 'Delivered' }).click();
+  await fits('done');
+  await page.getByRole('heading', { name: 'Enjoy your meal' }).waitFor();
+  await phone.getByRole('button', { name: 'Go offline' }).click();
+  await phone.getByRole('heading', { name: 'You’re offline' }).waitFor();
+  await board.context().close();
+  await other.close();
+});
+
+test('W3-02 the driver page is only for drivers', async () => {
+  await page.goto(HOME);
+  await page.getByRole('button', { name: 'Log in' }).click();
+  await login('customer1');
+  await page.goto(`${HOME}/#/drive`);
+  await page.getByRole('heading', { name: 'This page is for drivers' }).waitFor();
+  assert.equal(await page.getByRole('link', { name: 'Deliveries' }).count(), 0);
 });

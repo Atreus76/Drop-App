@@ -37,7 +37,7 @@ final class Messages implements AutoCloseable {
                 "auto.offset.reset", "earliest", "metadata.max.age.ms", "2000"));
         producer = new KafkaProducer<>(settings, new StringSerializer(), new StringSerializer());
         var consumer = new KafkaConsumer<>(settings, new StringDeserializer(), new StringDeserializer());
-        consumer.subscribe(Pattern.compile("(payment|restaurant|order)\\..*"));
+        consumer.subscribe(Pattern.compile("(payment|restaurant|order|delivery)\\..*"));
         listener = Thread.ofVirtual().start(() -> {
             try (consumer) {
                 while (open) {
