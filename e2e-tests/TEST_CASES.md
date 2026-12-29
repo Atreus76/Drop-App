@@ -146,6 +146,45 @@ Deadlines are configuration; the tests run with a few seconds instead of 5 minut
 After every case, one check covers all orders of the test run: charged exactly once if and only if the order is
 CONFIRMED or DELIVERED, and no hold is left open on a CANCELLED order.
 
+## Phase 3: Drivers
+
+Done when: *the driver tests pass with 100 simulated drivers.*
+
+The card is now charged after a driver is found. Tests that need one certain driver stop the `driver-simulator`
+container and play the drivers themselves.
+
+| ID | Case | Expected | Source | How |
+|---|---|---|---|---|
+| P3-01 | Order, accept, driver accepts, food ready, pick up, deliver | FINDING_DRIVER, CHARGING, CONFIRMED, DELIVERED; charged only after the driver accepted; the driver is free again | Plan | auto |
+| P3-02 | Several drivers at different distances | The nearest one gets the offer first | Plan | auto |
+| P3-03 | The nearest driver declines | The next one gets the offer; the first is not asked again for this order | Plan | auto |
+| P3-04 | A driver does not answer the offer | After OFFER_TIME the next one gets it; a late accept gives 409 | Plan | auto |
+| P3-05 | **No driver accepts** | After DRIVER_DEADLINE: ticket cancelled, hold released, order CANCELLED (NO_DRIVER), nothing charged | Plan | auto |
+| P3-06 | No driver is online, and one comes online before the deadline | That driver gets the offer | Plan | auto |
+| P3-07 | **A driver accepts just after the order was cancelled** | Refused, or undone; the driver is free and takes another job | Plan | auto |
+| P3-08 | The driver accepts at the moment the customer cancels, many rounds | CONFIRMED and charged with the driver busy, or CANCELLED, not charged, with the driver free. Never a mix | Tester | auto |
+| P3-09 | **Two orders want the same driver** | One gets the driver, the other is offered to someone else | Plan | auto |
+| P3-10 | 20 orders at once, 5 drivers | No driver ever has two jobs; every order is served or cancelled in time | Plan | auto |
+| P3-11 | The bank refuses the charge after a driver accepted | Undone in the order driver, ticket, hold; the driver is free | Plan | auto |
+| P3-12 | A driver is silent for longer than DRIVER_SILENCE | Gets no new offers; a busy driver keeps the job and can still finish it | Plan | auto |
+| P3-13 | A driver goes offline with an offer open, and with a job | The offer goes to the next driver at once or after OFFER_TIME; going offline with a job is refused or keeps the job | Tester | auto |
+| P3-14 | Pick up before the food is ready, deliver before the pick-up | 409; nothing changes | Plan | auto |
+| P3-15 | Every driver step is sent twice | Same result, one DeliveryCompleted | Tester | auto |
+| P3-16 | A driver acts on another driver's job | 403, 404 or 409; nothing changes | Tester | auto |
+| P3-17 | A normal driver, a customer or an owner sends `X-Driver-Id` | The header is ignored or refused: only the simulator may name a driver | Tester | auto |
+| P3-18 | Positions outside the world, missing, or not numbers | 400 | Tester | auto |
+| P3-19 | **delivery-service is killed** while orders look for a driver | Continues; no driver stays OFFERED or BUSY without an order | Plan | auto |
+| P3-20 | order-service is killed between DriverAssigned and the charge | Continues; one charge | Plan | auto |
+| P3-21 | delivery-service is down when the restaurant accepts | The order waits in FINDING_DRIVER and goes on when it returns, or is cancelled at the deadline | Plan | auto |
+| P3-22 | Every delivery command, reply and event is delivered twice, also later with new IDs | Same final state, one driver per order | Plan | auto |
+| P3-23 | A stray ReleaseDriver after the charge | The driver keeps the job; the order stays CONFIRMED | Tester | auto |
+| P3-24 | 100 simulated drivers, 50 orders within a few seconds, everything accepted | All DELIVERED; the money check below holds; all drivers end AVAILABLE | Plan | auto |
+| P3-25 | All failure tests of phase 2 again, with the driver step in between | Same results | Plan | auto |
+| W3-01 | In the browser: the customer follows an order until it is delivered | Shows the driver's name, the pick-up and the delivery without a reload | Plan | auto |
+
+After every case: the money check of phase 2, and each driver is BUSY exactly when they have an order that is
+CHARGING or CONFIRMED.
+
 ## Later phases
 
-The driver rows of the plan's "Failure tests" table follow with phase 3.
+tracking-service being down follows with phase 4, notification-service being down with phase 5.
