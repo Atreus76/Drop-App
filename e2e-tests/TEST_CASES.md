@@ -73,7 +73,43 @@ Done when: *a customer places an order, and later menu changes do not alter it.*
 | P1-37 | Two people edit different fields of one dish at the same moment | A confirmed edit is never undone (a 409 for one of them is fine) | Tester | auto |
 | P1-38 | Text with a NUL character in a dish or an address | 400, not 500 | Tester | auto |
 
+## Phase 2: First saga
+
+Done when: *the restaurant, Stripe, duplicate-message and crash tests pass.*
+
+There are no drivers yet, so the card is charged as soon as the restaurant accepts.
+Deadlines are configuration; the tests run with a few seconds instead of 5 minutes.
+"Fake Stripe" is a small server that remembers holds, charges and idempotency keys, and can be told to misbehave.
+
+| ID | Case | Expected | Source | How |
+|---|---|---|---|---|
+| P2-01 | Order, card hold, restaurant accepts | Order CONFIRMED, one charge of exactly the order total, one StartCooking | Plan | auto |
+| P2-02 | **Restaurant never answers** | After the deadline: hold released, order CANCELLED, nothing charged | Plan | auto |
+| P2-03 | Restaurant rejects | Hold released, order CANCELLED, nothing charged | Plan | auto |
+| P2-04 | Card is declined | Order CANCELLED; the restaurant is never asked | Plan | auto |
+| P2-05 | **Stripe times out while charging**, but did charge | Asked again with the same idempotency key; exactly one charge, order CONFIRMED | Plan | auto |
+| P2-06 | Stripe times out while charging, and did not charge | Asked again; exactly one charge, order CONFIRMED | Plan | auto |
+| P2-07 | Stripe times out while placing the hold | Exactly one hold | Tester | auto |
+| P2-08 | **Kafka delivers `CapturePayment` twice** (same message ID) | One charge | Plan | auto |
+| P2-09 | Every other command and reply is delivered twice | Same final state, no second hold, ticket or charge | Plan | auto |
+| P2-10 | **order-service is killed** at each step of the saga, then restarted | Continues from the saved step to the same end; one charge | Plan | auto |
+| P2-11 | order-service is down when the deadline passes | The order is cancelled after the restart | Plan | auto |
+| P2-12 | payment-service is killed between the Stripe call and its reply | One charge, order CONFIRMED | Tester | auto |
+| P2-13 | **restaurant-service is down after the charge** | Order stays CONFIRMED; StartCooking arrives when it returns | Plan | auto |
+| P2-14 | Kafka is down when an order is placed | Order accepted, saga runs when Kafka returns (outbox) | Plan | auto |
+| P2-15 | Customer cancels before the charge | Hold released, ticket cancelled, order CANCELLED | Plan | auto |
+| P2-16 | Customer cancels after the charge | Refused; order unchanged | Plan | auto |
+| P2-17 | Customer cancels at the moment the restaurant accepts, many rounds | Either CONFIRMED and charged, or CANCELLED and not charged. Never a mix | Tester | auto |
+| P2-18 | A card hold succeeds after the order was cancelled | The late hold is released | Plan | auto |
+| P2-19 | Restaurant accepts after the deadline | Refused or ignored; the order stays CANCELLED, nothing charged | Plan | auto |
+| P2-20 | An undo command arrives twice, or with nothing to undo | No error, same state | Plan | auto |
+| P2-21 | A message that can never be processed | A few tries, then the dead-letter topic; later orders still go through | Plan | auto |
+| P2-22 | The same order request is sent twice with one idempotency key | One order, one hold; both answers show the same order | Tester | auto |
+| P2-23 | Owner answers a ticket of another restaurant | 403 or 404; order unchanged | Tester | auto |
+
+After every case, one check covers all orders of the test run: charged exactly once if and only if the order is
+CONFIRMED or DELIVERED, and no hold is left open on a CANCELLED order.
+
 ## Later phases
 
-The ten rows of the plan's "Failure tests" table become automated tests with phase 2
-(restaurant, Stripe, duplicate message, crash) and phase 3 (drivers).
+The driver rows of the plan's "Failure tests" table follow with phase 3.
