@@ -28,6 +28,8 @@ final class FakeStripe implements AutoCloseable {
         LOSES_REQUEST,
         /** Does the work, answers 500, and gives that same 500 again for the same key, as Stripe documents. */
         SAVES_500,
+        /** Does nothing, answers 500, and gives that same 500 again for the same key. */
+        FAILS_500,
         /** Answers 429 once, without doing anything. */
         TOO_BUSY,
         /** Refuses the card. */
@@ -133,6 +135,10 @@ final class FakeStripe implements AutoCloseable {
     private Answer work(String step, String order, String[] path, Map<String, String> form, Trouble trouble) {
         if (trouble == Trouble.DECLINES) {
             return error(402, "card_error", "Your card was declined.");
+        }
+        if (trouble == Trouble.FAILS_500) {
+            troubles.remove(step + " " + order);
+            return error(500, "api_error", "Something went wrong on our side");
         }
         Intent intent;
         if (step.equals("create")) {

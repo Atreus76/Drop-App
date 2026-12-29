@@ -63,6 +63,12 @@ class Phase2StripeTest {
     }
 
     @Test
+    @DisplayName("P2-31 Stripe answers 500 and has not charged")
+    void chargeFails500() {
+        chargeWith(Trouble.FAILS_500);
+    }
+
+    @Test
     @DisplayName("P2-29 Stripe is too busy for a moment")
     void tooBusy() {
         chargeWith(Trouble.TOO_BUSY);
@@ -125,7 +131,7 @@ class Phase2StripeTest {
     @Test
     @DisplayName("P2-30 releasing the hold: the answer gets lost, or is a repeated 500")
     void releaseTrouble() {
-        for (Trouble trouble : new Trouble[] {Trouble.LOSES_ANSWER, Trouble.SAVES_500}) {
+        for (Trouble trouble : new Trouble[] {Trouble.LOSES_ANSWER, Trouble.SAVES_500, Trouble.FAILS_500}) {
             String order = placeAndPay(GOOD_CARD);
             awaitTicket(order, "NEW");
             stripe.trouble("cancel", order, trouble);

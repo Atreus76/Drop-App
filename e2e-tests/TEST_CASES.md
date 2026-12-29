@@ -135,6 +135,7 @@ Deadlines are configuration; the tests run with a few seconds instead of 5 minut
 | P2-28 | PostgreSQL restarts in the middle of an order | The order goes on | Tester | auto |
 | P2-29 | Stripe answers 429 (too busy) | Asked again; one charge | Tester | auto |
 | P2-30 | Stripe releases the hold, but the answer is lost or a repeated 500 | Order CANCELLED, one release | Tester | auto |
+| P2-31 | Stripe answers 500 to the charge and did nothing; it repeats that 500 for the same key | Asked again with a new key; one charge | Tester | auto |
 | W2-01 | In the browser: the customer watches while the restaurant accepts and cooks | The page follows by itself | Plan | auto |
 | W2-02 | In the browser: a wrong number, a declined card, a good card, then cancel | Each is explained; nothing charged | Plan | auto |
 | W2-03 | In the browser: the restaurant rejects | The customer is told that nothing was charged | Plan | auto |
