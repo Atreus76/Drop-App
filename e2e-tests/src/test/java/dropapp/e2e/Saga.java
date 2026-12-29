@@ -64,7 +64,7 @@ final class Saga {
         return as(User.OWNER, "POST", TICKETS + "/" + order + "/" + what, null);
     }
 
-    /** Paid and accepted: from here on the platform has to finish by itself. */
+    /** Paid and accepted: from here on the platform has to finish by itself, if a {@link Fleet} is on the road. */
     static String accepted(String card) {
         String order = placeAndPay(card);
         await(order, "WAITING_RESTAURANT");
@@ -125,8 +125,8 @@ final class Saga {
     /** Charged exactly once if and only if confirmed; and no hold is left open on a cancelled order. */
     static void checkMoney(Collection<String> orders) {
         for (String order : orders) {
-            var expected = switch (await(order, "CONFIRMED", "CANCELLED").get("status").asText()) {
-                case "CONFIRMED" -> List.of("HOLD", "CHARGE");
+            var expected = switch (await(order, "CONFIRMED", "DELIVERED", "CANCELLED").get("status").asText()) {
+                case "CONFIRMED", "DELIVERED" -> List.of("HOLD", "CHARGE");
                 default -> money(order).contains("HOLD") ? List.of("HOLD", "RELEASE") : List.<String>of();
             };
             assertThat(money(order)).as("money of " + read(order)).filteredOn(kind -> !kind.equals("DECLINE")).isEqualTo(expected);

@@ -16,10 +16,12 @@ import org.junit.jupiter.api.Test;
 @Tag("outage")
 class Phase2StripeTest {
     static FakeStripe stripe;
+    static Fleet fleet;
 
     @BeforeAll
     static void useFakeStripe() throws Exception {
         stripe = new FakeStripe();
+        fleet = new Fleet(20);
         Compose.configure("payment-service", Map.of("STRIPE_SECRET_KEY", "sk_test_fake", "STRIPE_READ_TIMEOUT", "2s",
                 "STRIPE_API_BASE", "http://host.docker.internal:" + FakeStripe.PORT, "PAYMENT_RETRY_DELAY", "500ms"));
     }
@@ -28,6 +30,7 @@ class Phase2StripeTest {
     static void backToSimulatedCards() {
         Compose.configure("payment-service", Map.of());
         stripe.close();
+        fleet.close();
     }
 
     @Test
