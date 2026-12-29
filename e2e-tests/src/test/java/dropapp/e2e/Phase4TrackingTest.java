@@ -336,6 +336,27 @@ class Phase4TrackingTest {
     }
 
     @Test
+    @DisplayName("P4-23 Redis comes back under another address")
+    void redisMoves() {
+        Driver driver = driver("Moving Redis", 0.5);
+        String order = orderWith(driver);
+        Compose.moveRedis();
+        until(Duration.ofSeconds(45), () -> "tracking still uses the old address", () -> {
+            for (String copy : List.of(COPY_1, COPY_2)) {
+                assertThat(driver.position(copy, Driver.away(1.1)).status()).as(copy).isEqualTo(204);
+            }
+            return true;
+        });
+        try (var follower = eventually(COPY_1, order, customer)) {
+            until(Duration.ofSeconds(45), () -> "live updates did not recover", () -> {
+                driver.position(COPY_2, Driver.away(1.6));
+                return follower.saw(lat(1.6)) ? true : null;
+            });
+        }
+        finish(driver, order);
+    }
+
+    @Test
     @DisplayName("P4-18 tracking-service does not answer at all")
     void trackingHangs() {
         Driver busy = driver("Quick", 0.5);

@@ -559,3 +559,16 @@ test('W4-06 the login token runs out while the customer watches', async () => {
     if (o) await deliver(o);
   }
 });
+
+test('W4-07 the phone of the driver goes silent, and comes back', async () => {
+  const o = await onTheWay('Gỏi');
+  await rider().waitFor();
+  const note = page.getByText('We lost sight of your driver');
+  await note.waitFor({ timeout: 20000 });
+  await page.waitForTimeout(4000); // the page has connected again and got the old position
+  assert.ok(await note.isVisible(), 'an old position is no news');
+  await moves(0.4, 15000);
+  await note.waitFor({ state: 'detached' });
+  await deliver(o);
+  await page.getByRole('heading', { name: 'Enjoy your meal' }).waitFor();
+});

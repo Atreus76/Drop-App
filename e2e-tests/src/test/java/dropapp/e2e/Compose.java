@@ -46,5 +46,27 @@ final class Compose {
         }
     }
 
+    /** Another container takes the address of Redis while it is away, as can happen when several restart together. */
+    static void moveRedis() {
+        String script = """
+                set -e
+                ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' drop-app-redis-1)
+                net=$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}}{{end}}' drop-app-redis-1)
+                docker stop drop-app-redis-1
+                docker run -d --rm --name tester-ip-holder --network $net redis:8-alpine sleep 600
+                docker start drop-app-redis-1
+                now=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' drop-app-redis-1)
+                docker rm -f tester-ip-holder
+                [ "$ip" != "$now" ]
+                """;
+        try {
+            if (new ProcessBuilder("bash", "-c", script).inheritIO().start().waitFor() != 0) {
+                throw new AssertionError("Redis kept its address");
+            }
+        } catch (java.io.IOException | InterruptedException e) {
+            throw new AssertionError(e);
+        }
+    }
+
     private Compose() {}
 }
