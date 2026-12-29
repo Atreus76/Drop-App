@@ -8,8 +8,9 @@ x-service: &service
     test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/actuator/health/readiness"]
     interval: 5s
     timeout: 3s
-    retries: 30
-    start_period: 20s
+    # Slow to judge while it starts, quick to notice when it hangs later.
+    retries: 3
+    start_period: 150s
 
 x-jwt: &jwt
   # Tokens name the address the browser uses (JWT_ISSUER). Services fetch the keys over the Docker network.
