@@ -15,6 +15,7 @@ export const basket = {
     if (!line) b.lines.push(line = { id: item.id, name: item.name, price: item.price, quantity: 0 });
     line.quantity = Math.min(99, line.quantity + by);
     b.lines = b.lines.filter((l) => l.quantity > 0);
+    b.key = crypto.randomUUID(); // sent with the order, so that trying again never orders twice
     sessionStorage.setItem(KEY, JSON.stringify(b));
   },
 

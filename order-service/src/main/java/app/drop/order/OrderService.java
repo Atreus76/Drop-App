@@ -1,5 +1,6 @@
 package app.drop.order;
 
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -7,6 +8,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -32,20 +34,38 @@ class OrderService {
         }
     }
 
-    /** Not transactional on purpose: no database connection is held while we wait for restaurant-service. */
-    Order place(UUID customerId, Basket basket) {
+    /**
+     * Not transactional on purpose: no database connection is held while we wait for restaurant-service.
+     *
+     * @param key when a customer sends the same key again, because the first answer got lost, they get the first
+     *            order again and not a second one. May be null.
+     */
+    Order place(UUID customerId, Basket basket, UUID key) {
+        var first = placedWith(customerId, key);
+        if (first.isPresent()) {
+            return first.get();
+        }
         var menu = menus.menuOf(basket.restaurantId()).orElseThrow(() -> new ApiException(
                 HttpStatus.UNPROCESSABLE_CONTENT, "RESTAURANT_NOT_FOUND", "There is no such restaurant."));
 
         var order = new Order(customerId, menu.restaurant().id(), menu.restaurant().name(),
                 copyFromMenu(menu, basket.quantities()), properties.deliveryFee(),
-                basket.deliveryAddress(), basket.driverNote());
+                basket.deliveryAddress(), basket.driverNote(), key);
 
         if (basket.expectedTotal() != null && basket.expectedTotal() != order.total()) {
             throw new ApiException(HttpStatus.CONFLICT, "PRICE_CHANGED",
                     "The menu changed while you were ordering. Please check the new total.");
         }
-        return orders.save(order);
+        try {
+            return orders.save(order);
+        } catch (DataIntegrityViolationException e) {
+            // Both requests arrived at the same moment. The database let only one through.
+            return placedWith(customerId, key).orElseThrow(() -> e);
+        }
+    }
+
+    private Optional<Order> placedWith(UUID customerId, UUID key) {
+        return key == null ? Optional.empty() : orders.findByCustomerIdAndIdempotencyKey(customerId, key);
     }
 
     @Transactional(readOnly = true)

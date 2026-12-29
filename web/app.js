@@ -91,7 +91,7 @@ async function checkout() {
     await login();
     return new Promise(() => {});
   }
-  const { restaurantId, restaurantName, lines } = basket.get();
+  const { restaurantId, restaurantName, lines, key } = basket.get();
   if (lines.length === 0) {
     return [header(), h('main', { class: 'narrow stack' }, h('h1', {}, 'Your basket is empty'),
       h('a', { class: 'primary', href: '#/' }, 'See the restaurants'))];
@@ -114,7 +114,7 @@ async function checkout() {
       const order = await api('POST', '/orders', {
         restaurantId, items: lines.map((l) => ({ menuItemId: l.id, quantity: l.quantity })),
         deliveryAddress: address.value, driverNote: note.value, expectedTotal: total,
-      });
+      }, { 'Idempotency-Key': key });
       basket.clear();
       location.hash = `#/orders/${order.id}`;
     } catch (e) {

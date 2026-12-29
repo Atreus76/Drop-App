@@ -4,9 +4,9 @@ import app.drop.order.OrderService.Basket;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
-import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -38,8 +39,9 @@ class OrderController {
     }
 
     @PostMapping
-    ResponseEntity<OrderView> place(@Valid @RequestBody NewOrder request, @AuthenticationPrincipal Jwt user) {
-        var order = orders.place(userId(user), request.toBasket());
+    ResponseEntity<OrderView> place(@Valid @RequestBody NewOrder request, @AuthenticationPrincipal Jwt user,
+                                    @RequestHeader(name = "Idempotency-Key", required = false) UUID key) {
+        var order = orders.place(userId(user), request.toBasket(), key);
         return ResponseEntity.created(URI.create("/api/orders/" + order.id())).body(OrderView.of(order));
     }
 
@@ -59,8 +61,9 @@ class OrderController {
 
     record NewOrder(@NotNull UUID restaurantId,
                     @NotEmpty @Size(max = 50) List<@NotNull @Valid NewLine> items,
-                    @NotBlank @Size(max = 300) String deliveryAddress,
-                    @Size(max = 300) String driverNote,
+                    @NotNull @Size(max = 300) @Pattern(regexp = Text.VISIBLE, message = Text.VISIBLE_MESSAGE)
+                    @Pattern(regexp = Text.STORABLE, message = Text.STORABLE_MESSAGE) String deliveryAddress,
+                    @Size(max = 300) @Pattern(regexp = Text.STORABLE, message = Text.STORABLE_MESSAGE) String driverNote,
                     Long expectedTotal) {
 
         /** The same dish sent twice becomes one line. */
@@ -71,8 +74,9 @@ class OrderController {
                 throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED",
                         "You can order at most " + MAX_QUANTITY + " of one dish.");
             }
-            return new Basket(restaurantId, quantities, deliveryAddress.strip(),
-                    driverNote == null || driverNote.isBlank() ? null : driverNote.strip(), expectedTotal);
+            var note = Text.trim(driverNote);
+            return new Basket(restaurantId, quantities, Text.trim(deliveryAddress),
+                    note == null || note.isEmpty() ? null : note, expectedTotal);
         }
     }
 

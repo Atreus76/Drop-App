@@ -42,6 +42,7 @@ class Order {
     private String deliveryAddress;
     private String driverNote;
     private Instant placedAt;
+    private UUID idempotencyKey;
     @Version
     private Integer version;
 
@@ -49,7 +50,7 @@ class Order {
     }
 
     Order(UUID customerId, UUID restaurantId, String restaurantName, List<OrderLine> lines,
-          long deliveryFee, String deliveryAddress, String driverNote) {
+          long deliveryFee, String deliveryAddress, String driverNote, UUID idempotencyKey) {
         this.id = UUID.randomUUID();
         this.customerId = customerId;
         this.status = OrderStatus.PENDING_PAYMENT;
@@ -60,6 +61,7 @@ class Order {
         this.deliveryFee = deliveryFee;
         this.deliveryAddress = deliveryAddress;
         this.driverNote = driverNote;
+        this.idempotencyKey = idempotencyKey;
         // PostgreSQL keeps microseconds; cutting here makes the first answer equal to every later one.
         this.placedAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
     }

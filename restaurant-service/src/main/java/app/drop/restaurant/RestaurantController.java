@@ -2,7 +2,6 @@ package app.drop.restaurant;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
-import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
@@ -55,8 +54,8 @@ class RestaurantController {
     @PostMapping("/{restaurantId}/menu/items")
     @ResponseStatus(HttpStatus.CREATED)
     ItemView add(@PathVariable UUID restaurantId, @Valid @RequestBody NewItem item, @AuthenticationPrincipal Jwt user) {
-        return ItemView.of(menus.add(restaurantId, userId(user), item.name().strip(),
-                item.description() == null ? "" : item.description().strip(),
+        return ItemView.of(menus.add(restaurantId, userId(user), Text.trim(item.name()),
+                item.description() == null ? "" : Text.trim(item.description()),
                 item.price(), item.available() == null || item.available()));
     }
 
@@ -64,8 +63,8 @@ class RestaurantController {
     ItemView change(@PathVariable UUID restaurantId, @PathVariable UUID itemId,
                     @Valid @RequestBody ItemChange change, @AuthenticationPrincipal Jwt user) {
         return ItemView.of(menus.change(restaurantId, itemId, userId(user),
-                change.name() == null ? null : change.name().strip(),
-                change.description() == null ? null : change.description().strip(),
+                Text.trim(change.name()),
+                Text.trim(change.description()),
                 change.price(), change.available()));
     }
 
@@ -79,15 +78,17 @@ class RestaurantController {
         return UUID.fromString(user.getSubject());
     }
 
-    record NewItem(@NotBlank @Size(max = 120) String name,
-                   @Size(max = 500) String description,
+    record NewItem(@NotNull @Size(max = 120) @Pattern(regexp = Text.VISIBLE, message = Text.VISIBLE_MESSAGE)
+                   @Pattern(regexp = Text.STORABLE, message = Text.STORABLE_MESSAGE) String name,
+                   @Size(max = 500) @Pattern(regexp = Text.STORABLE, message = Text.STORABLE_MESSAGE) String description,
                    @NotNull @Positive @Max(MAX_PRICE) Long price,
                    Boolean available) {
     }
 
     /** A field that is left out keeps its value. */
-    record ItemChange(@Pattern(regexp = "(?s).*\\S.*", message = "must not be blank") @Size(max = 120) String name,
-                      @Size(max = 500) String description,
+    record ItemChange(@Size(max = 120) @Pattern(regexp = Text.VISIBLE, message = Text.VISIBLE_MESSAGE)
+                      @Pattern(regexp = Text.STORABLE, message = Text.STORABLE_MESSAGE) String name,
+                      @Size(max = 500) @Pattern(regexp = Text.STORABLE, message = Text.STORABLE_MESSAGE) String description,
                       @Positive @Max(MAX_PRICE) Long price,
                       Boolean available) {
     }
