@@ -1,4 +1,4 @@
-# Test cases: phases 0 to 3
+# Test cases: phases 0 to 4
 
 These tests treat the platform as a black box. They call the gateway of the running
 Docker Compose stack, as a real client would, and never a service directly (except to
@@ -187,6 +187,43 @@ container and play the drivers themselves.
 After every case: the money check of phase 2, and each driver is BUSY exactly when they have an order that is
 CHARGING or CONFIRMED.
 
+## Phase 4: Live tracking
+
+Done when: *works with two copies of tracking-service running.*
+
+Written before the handover, from the plan alone. Paths, settings and error codes follow the implementer's contract.
+
+| ID | Case | Expected | Source | How |
+|---|---|---|---|---|
+| P4-01 | A driver with a job moves; the customer of that order is connected | The new position arrives without asking, within a few seconds | Plan | auto |
+| P4-02 | **Two copies run**; driver and customer are on different ones, both ways round | Every position still arrives, once | Plan | auto |
+| P4-03 | One of the two copies is killed while a customer is connected to it | The page connects again to the other copy and positions go on | Plan | auto |
+| P4-04 | The customer connects when the driver has already reported and then stands still | The latest position arrives at once | Tester | auto |
+| P4-05 | Another customer, a restaurant, a driver, nobody, or a bad or expired token connects to this order | Refused; not one position is received | Tester | auto |
+| P4-06 | Two orders with two drivers at the same time | Each customer sees only their own driver | Tester | auto |
+| P4-07 | Before a driver has accepted, and after the order is delivered or cancelled | No positions; the customer cannot follow the driver to the next job | Tester | auto |
+| P4-08 | The driver who finished takes a job for someone else, while the first customer stays connected | The first customer receives nothing more | Tester | auto |
+| P4-09 | A driver sends a position for another driver, or a customer sends one | Refused; nothing changes | Tester | auto |
+| P4-10 | Positions outside the world, missing, or not numbers | 400; the last good one stays | Tester | auto |
+| P4-11 | Broken, huge or unexpected messages on the customer's WebSocket | That connection may close; the others go on | Tester | auto |
+| P4-12 | Several drivers at different distances, positions reported to tracking-service | The nearest online driver gets the offer | Plan | auto |
+| P4-13 | A driver is silent for longer than DRIVER_SILENCE | Not offered new jobs; an assigned job can still be finished | Plan | auto |
+| P4-14 | Redis still lists a driver as near, but the driver is busy or offline in delivery-service | Never gets a second job: Redis is not trusted for this | Plan | auto |
+| P4-15 | **tracking-service is down** (all copies) when the restaurant accepts | The order waits in FINDING_DRIVER; it goes on when tracking returns, or is cancelled at the deadline with the hold released | Plan | auto |
+| P4-16 | **tracking-service is down** during assigned deliveries | Pick-up and delivery still work; the order becomes DELIVERED | Plan | auto |
+| P4-17 | Redis is down, then empty after a restart | As P4-15 and P4-16; positions are back after the next report | Tester | auto |
+| P4-18 | tracking-service answers very slowly | delivery-service gives up quickly and other calls stay fast | Plan | auto |
+| P4-19 | Positions are sent for a while; look into PostgreSQL and Kafka | None are stored there | Plan | check |
+| P4-20 | 100 simulated drivers, 50 orders, two copies, one is restarted on the way | All DELIVERED; the money and driver checks hold | Plan | auto |
+| P4-21 | All tests of phase 0 to 3 again | Same results | Plan | auto |
+| P4-22 | Postgres, Kafka and Redis restart several times | Every service still answers | Tester | check |
+| W4-01 | In the browser: the customer follows the driver on the map | The marker moves without a reload; restaurant and address are shown | Plan | auto |
+| W4-02 | The connection drops for a while | The page says so or recovers by itself, and the status stays correct | Tester | auto |
+| W4-03 | tracking-service is down | The order page still works, without a map position and without a script error | Tester | auto |
+| W4-04 | The map on a phone | No sideways scrolling | Tester | auto |
+
+After every case: the money check of phase 2 and the driver check of phase 3.
+
 ## Later phases
 
-tracking-service being down follows with phase 4, notification-service being down with phase 5.
+notification-service being down follows with phase 5.
