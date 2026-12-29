@@ -157,7 +157,7 @@ container and play the drivers themselves.
 |---|---|---|---|---|
 | P3-01 | Order, accept, driver accepts, food ready, pick up, deliver | FINDING_DRIVER, CHARGING, CONFIRMED, DELIVERED; charged only after the driver accepted; the driver is free again | Plan | auto |
 | P3-02 | Several drivers at different distances | The nearest one gets the offer first | Plan | auto |
-| P3-03 | The nearest driver declines | The next one gets the offer; the first is not asked again for this order | Plan | auto |
+| P3-03 | The nearest driver declines | The next one gets the offer; a driver is asked at most once per order | Plan | auto |
 | P3-04 | A driver does not answer the offer | After OFFER_TIME the next one gets it; a late accept gives 409 | Plan | auto |
 | P3-05 | **No driver accepts** | After DRIVER_DEADLINE: ticket cancelled, hold released, order CANCELLED (NO_DRIVER), nothing charged | Plan | auto |
 | P3-06 | No driver is online, and one comes online before the deadline | That driver gets the offer | Plan | auto |
@@ -167,7 +167,7 @@ container and play the drivers themselves.
 | P3-10 | 20 orders at once, 5 drivers | No driver ever has two jobs; every order is served or cancelled in time | Plan | auto |
 | P3-11 | The bank refuses the charge after a driver accepted | Undone in the order driver, ticket, hold; the driver is free | Plan | auto |
 | P3-12 | A driver is silent for longer than DRIVER_SILENCE | Gets no new offers; a busy driver keeps the job and can still finish it | Plan | auto |
-| P3-13 | A driver goes offline with an offer open, and with a job | The offer goes to the next driver at once or after OFFER_TIME; going offline with a job is refused or keeps the job | Tester | auto |
+| P3-13 | A driver goes offline with an offer open, or with a job | Refused with 409 HAS_JOB; nothing changes | Tester | auto |
 | P3-14 | Pick up before the food is ready, deliver before the pick-up | 409; nothing changes | Plan | auto |
 | P3-15 | Every driver step is sent twice | Same result, one DeliveryCompleted | Tester | auto |
 | P3-16 | A driver acts on another driver's job | 403, 404 or 409; nothing changes | Tester | auto |
@@ -177,7 +177,7 @@ container and play the drivers themselves.
 | P3-20 | order-service is killed between DriverAssigned and the charge | Continues; one charge | Plan | auto |
 | P3-21 | delivery-service is down when the restaurant accepts | The order waits in FINDING_DRIVER and goes on when it returns, or is cancelled at the deadline | Plan | auto |
 | P3-22 | Every delivery command, reply and event is delivered twice, also later with new IDs | Same final state, one driver per order | Plan | auto |
-| P3-23 | A stray ReleaseDriver after the charge | The driver keeps the job; the order stays CONFIRMED | Tester | auto |
+| P3-23 | A stray ReleaseDriver after the pick-up | Put aside in `delivery.commands.dead`; the driver keeps the job and can deliver | Tester | auto |
 | P3-24 | 100 simulated drivers, 50 orders within a few seconds, everything accepted | All DELIVERED; the money check below holds; all drivers end AVAILABLE | Plan | auto |
 | P3-25 | All failure tests of phase 2 again, with the driver step in between | Same results | Plan | auto |
 | W3-01 | In the browser: the customer follows an order until it is delivered | Shows the driver's name, the pick-up and the delivery without a reload | Plan | auto |
