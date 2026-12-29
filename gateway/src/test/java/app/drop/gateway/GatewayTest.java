@@ -51,6 +51,7 @@ class GatewayTest {
     @DynamicPropertySource
     static void addresses(DynamicPropertyRegistry registry) {
         registry.add("RESTAURANT_SERVICE_URL", () -> "http://127.0.0.1:" + restaurantService.getAddress().getPort());
+        registry.add("PAYMENT_SERVICE_URL", () -> "http://127.0.0.1:1");
         registry.add("ORDER_SERVICE_URL", () -> "http://127.0.0.1:1"); // nothing listens here
     }
 

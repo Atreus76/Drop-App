@@ -37,6 +37,9 @@ management:
   endpoints.web.exposure.include: health
 drop:
   delivery-fee: 15000
+  deadlines:
+    payment: ${PAYMENT_DEADLINE:15m}
+    restaurant: ${RESTAURANT_DEADLINE:5m}
   restaurant-service:
     url: ${RESTAURANT_SERVICE_URL:http://localhost:8081}
     connect-timeout: 500ms

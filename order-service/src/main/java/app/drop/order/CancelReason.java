@@ -1,0 +1,5 @@
+package app.drop.order;
+
+enum CancelReason {
+    CUSTOMER, NOT_PAID_IN_TIME, RESTAURANT_REJECTED, RESTAURANT_NO_ANSWER, CHARGE_FAILED
+}

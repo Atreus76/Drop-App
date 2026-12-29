@@ -1,0 +1,237 @@
+package app.drop.order;
+
+import app.drop.messages.OrderEvent.OrderCancelled;
+import app.drop.messages.OrderEvent.OrderConfirmed;
+import app.drop.messages.OrderReply;
+import app.drop.messages.OrderReply.AuthorizationCancelled;
+import app.drop.messages.OrderReply.CaptureFailed;
+import app.drop.messages.OrderReply.PaymentAuthorized;
+import app.drop.messages.OrderReply.PaymentCaptured;
+import app.drop.messages.OrderReply.PaymentDeclined;
+import app.drop.messages.OrderReply.RestaurantAccepted;
+import app.drop.messages.OrderReply.RestaurantRejected;
+import app.drop.messages.OrderReply.TicketCancelled;
+import app.drop.messages.PaymentCommand.AuthorizePayment;
+import app.drop.messages.PaymentCommand.CancelAuthorization;
+import app.drop.messages.PaymentCommand.CapturePayment;
+import app.drop.messages.RestaurantCommand.CancelTicket;
+import app.drop.messages.RestaurantCommand.RequestAcceptance;
+import app.drop.messages.RestaurantCommand.StartCooking;
+import app.drop.messages.Topics;
+import app.drop.order.Order.UndoStep;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
+import org.springframework.kafka.annotation.KafkaListener;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Instant;
+import java.util.UUID;
+
+/**
+ * Leads an order through its steps:
+ * <pre>
+ * hold the money, ask the restaurant, charge the card, start cooking
+ * </pre>
+ * If a step fails, the steps that ran are undone, last one first.
+ * <p>
+ * Every public method is one transaction: lock the order, check that the event fits the current step, change the
+ * order, and put the next command in the outbox. Nothing is kept in memory, so after a crash the saga goes on from
+ * the row in the database.
+ * <p>
+ * Something that does not fit the current step came too late, and is ignored.
+ */
+@Service
+@Transactional
+class OrderSaga {
+
+    private static final Logger log = LoggerFactory.getLogger(OrderSaga.class);
+
+    private final OrderRepository orders;
+    private final Outbox outbox;
+    private final Inbox inbox;
+    private final DropProperties properties;
+
+    OrderSaga(OrderRepository orders, Outbox outbox, Inbox inbox, DropProperties properties) {
+        this.orders = orders;
+        this.outbox = outbox;
+        this.inbox = inbox;
+        this.properties = properties;
+    }
+
+    // What the customer does
+
+    public void pay(UUID customerId, UUID orderId, String paymentMethod) {
+        var order = lockOwn(customerId, orderId);
+        if (order.status() != OrderStatus.PENDING_PAYMENT) {
+            throw new ApiException(HttpStatus.CONFLICT, "NOT_WAITING_FOR_PAYMENT", "This order is not waiting for a payment.");
+        }
+        if (order.paymentState() == PaymentState.HOLDING) {
+            throw new ApiException(HttpStatus.CONFLICT, "PAYMENT_IN_PROGRESS", "We are still checking your card.");
+        }
+        var attempt = order.startPayment();
+        outbox.add(Topics.PAYMENT_COMMANDS, new AuthorizePayment(orderId, attempt, order.total(), paymentMethod));
+    }
+
+    /** Cancelling twice is the same as cancelling once. */
+    public void cancel(UUID customerId, UUID orderId) {
+        var order = lockOwn(customerId, orderId);
+        if (order.status() == OrderStatus.CANCELLING || order.status() == OrderStatus.CANCELLED) {
+            return;
+        }
+        if (!order.status().customerCanCancel()) {
+            throw new ApiException(HttpStatus.CONFLICT, "TOO_LATE_TO_CANCEL",
+                    "Your card is being charged or was charged, so this order can't be cancelled any more.");
+        }
+        startUndoing(order, CancelReason.CUSTOMER);
+    }
+
+    // What the other services answer
+
+    @KafkaListener(topics = Topics.ORDER_REPLIES)
+    public void receive(ConsumerRecord<String, String> record) {
+        inbox.once(record, OrderReply.class, this::handle);
+    }
+
+    private void handle(OrderReply reply) {
+        var order = orders.lock(reply.orderId()).orElseThrow(() ->
+                new IllegalArgumentException("A reply for an order that does not exist: " + reply.orderId()));
+        var before = order.status();
+        switch (reply) {
+            case PaymentAuthorized r -> moneyHeld(order, r.attempt());
+            case PaymentDeclined r -> cardDeclined(order, r);
+            case RestaurantAccepted r -> restaurantAccepted(order);
+            case RestaurantRejected r -> restaurantRejected(order);
+            case PaymentCaptured r -> charged(order);
+            case CaptureFailed r -> chargeFailed(order, r.reason());
+            case TicketCancelled r -> ticketCancelled(order);
+            case AuthorizationCancelled r -> holdReleased(order);
+        }
+        log.info("Order {}: {} led from {} to {}", order.id(), reply.getClass().getSimpleName(), before, order.status());
+    }
+
+    private void moneyHeld(Order order, int attempt) {
+        if (order.status() == OrderStatus.CANCELLED) {
+            // The exception to "too late is ignored": nobody else would ever release this hold.
+            outbox.add(Topics.PAYMENT_COMMANDS, new CancelAuthorization(order.id()));
+            return;
+        }
+        if (!isAnswerToCurrentCard(order, attempt)) {
+            return;
+        }
+        order.payment(PaymentState.HELD, null);
+        order.moveTo(OrderStatus.WAITING_RESTAURANT);
+        order.answerWithin(properties.deadlines().restaurant());
+        outbox.add(Topics.RESTAURANT_COMMANDS, new RequestAcceptance(order.id(), order.number(), order.restaurantId(),
+                order.lines().stream().map(l -> new RequestAcceptance.Item(l.name(), l.quantity())).toList(),
+                order.deadline()));
+    }
+
+    /** The order stays where it is, with the same deadline, so that the customer can try another card. */
+    private void cardDeclined(Order order, PaymentDeclined reply) {
+        if (isAnswerToCurrentCard(order, reply.attempt())) {
+            order.payment(PaymentState.DECLINED, reply.reason());
+        }
+    }
+
+    private static boolean isAnswerToCurrentCard(Order order, int attempt) {
+        return order.status() == OrderStatus.PENDING_PAYMENT
+                && order.paymentState() == PaymentState.HOLDING
+                && order.paymentAttempt() == attempt;
+    }
+
+    private void restaurantAccepted(Order order) {
+        if (order.status() == OrderStatus.WAITING_RESTAURANT) {
+            order.moveTo(OrderStatus.CHARGING); // no deadline: payment-service asks until the answer is clear
+            outbox.add(Topics.PAYMENT_COMMANDS, new CapturePayment(order.id()));
+        }
+    }
+
+    private void restaurantRejected(Order order) {
+        if (order.status() == OrderStatus.WAITING_RESTAURANT) {
+            startUndoing(order, CancelReason.RESTAURANT_REJECTED);
+        }
+    }
+
+    /** The point of no return. From here on, only a refund can undo the order. */
+    private void charged(Order order) {
+        if (order.status() == OrderStatus.CHARGING) {
+            order.payment(PaymentState.CHARGED, null);
+            order.moveTo(OrderStatus.CONFIRMED);
+            outbox.add(Topics.RESTAURANT_COMMANDS, new StartCooking(order.id()));
+            outbox.add(Topics.ORDER_EVENTS, new OrderConfirmed(order.id(), order.customerId()));
+        }
+    }
+
+    private void chargeFailed(Order order, String reason) {
+        if (order.status() == OrderStatus.CHARGING) {
+            order.payment(PaymentState.HELD, reason);
+            startUndoing(order, CancelReason.CHARGE_FAILED);
+        }
+    }
+
+    // What the clock does
+
+    /** Called when a deadline seems to have passed. Checks again, because an answer may have come in the meantime. */
+    public void timeOut(UUID orderId) {
+        var order = orders.lock(orderId).orElseThrow();
+        if (!order.isPast(Instant.now())) {
+            return;
+        }
+        switch (order.status()) {
+            case PENDING_PAYMENT -> startUndoing(order, CancelReason.NOT_PAID_IN_TIME);
+            case WAITING_RESTAURANT -> startUndoing(order, CancelReason.RESTAURANT_NO_ANSWER);
+            default -> throw new IllegalStateException("No deadline is expected in " + order.status());
+        }
+        log.info("Order {}: time is up, {}", orderId, order.cancelReason());
+    }
+
+    // Undoing: ticket, then hold. Each step waits for the reply to the one before it.
+
+    private void startUndoing(Order order, CancelReason reason) {
+        // A restaurant that never heard of the order, or said no to it, has no open ticket.
+        var hasTicket = order.status() != OrderStatus.PENDING_PAYMENT && reason != CancelReason.RESTAURANT_REJECTED;
+        order.startCancelling(reason);
+        if (hasTicket) {
+            order.undo(UndoStep.TICKET);
+            outbox.add(Topics.RESTAURANT_COMMANDS, new CancelTicket(order.id()));
+        } else {
+            undoHold(order);
+        }
+    }
+
+    private void ticketCancelled(Order order) {
+        if (order.undoing() == UndoStep.TICKET) {
+            undoHold(order);
+        }
+    }
+
+    private void undoHold(Order order) {
+        if (order.paymentState().mayHoldMoney()) {
+            order.undo(UndoStep.HOLD);
+            outbox.add(Topics.PAYMENT_COMMANDS, new CancelAuthorization(order.id()));
+        } else {
+            finishUndoing(order);
+        }
+    }
+
+    private void holdReleased(Order order) {
+        if (order.undoing() == UndoStep.HOLD) {
+            order.payment(PaymentState.RELEASED, order.paymentMessage());
+            finishUndoing(order);
+        }
+    }
+
+    private void finishUndoing(Order order) {
+        order.undo(null);
+        order.moveTo(OrderStatus.CANCELLED);
+        outbox.add(Topics.ORDER_EVENTS, new OrderCancelled(order.id(), order.customerId(), order.cancelReason().name()));
+    }
+
+    private Order lockOwn(UUID customerId, UUID orderId) {
+        return orders.lock(orderId).filter(o -> o.customerId().equals(customerId)).orElseThrow(() ->
+                new ApiException(HttpStatus.NOT_FOUND, "ORDER_NOT_FOUND", "You have no such order."));
+    }
+}

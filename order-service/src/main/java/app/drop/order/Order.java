@@ -1,6 +1,7 @@
 package app.drop.order;
 
 import jakarta.persistence.CollectionTable;
+import jakarta.persistence.Column;
 import jakarta.persistence.ElementCollection;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -12,6 +13,7 @@ import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 import org.hibernate.annotations.Generated;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -26,6 +28,7 @@ class Order {
     private UUID id;
     /** Short number for people, given by the database. */
     @Generated
+    @Column(insertable = false, updatable = false)
     private Long number;
     private UUID customerId;
     @Enumerated(EnumType.STRING)
@@ -43,14 +46,29 @@ class Order {
     private String driverNote;
     private Instant placedAt;
     private UUID idempotencyKey;
+    @Enumerated(EnumType.STRING)
+    private PaymentState paymentState;
+    private int paymentAttempt;
+    private String paymentMessage;
+    @Enumerated(EnumType.STRING)
+    private CancelReason cancelReason;
+    @Enumerated(EnumType.STRING)
+    private UndoStep undoing;
+    private Instant deadline;
     @Version
     private Integer version;
+
+    /** The steps that can be undone, in the order in which they are undone. */
+    enum UndoStep {
+        TICKET, HOLD
+    }
 
     protected Order() {
     }
 
     Order(UUID customerId, UUID restaurantId, String restaurantName, List<OrderLine> lines,
-          long deliveryFee, String deliveryAddress, String driverNote, UUID idempotencyKey) {
+          long deliveryFee, String deliveryAddress, String driverNote, UUID idempotencyKey,
+          Duration timeToPay) {
         this.id = UUID.randomUUID();
         this.customerId = customerId;
         this.status = OrderStatus.PENDING_PAYMENT;
@@ -64,14 +82,46 @@ class Order {
         this.idempotencyKey = idempotencyKey;
         // PostgreSQL keeps microseconds; cutting here makes the first answer equal to every later one.
         this.placedAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
+        this.paymentState = PaymentState.NONE;
+        this.deadline = placedAt.plus(timeToPay);
     }
 
-    /** The only way to change the status. */
+    /** The only way to change the status. Each status has its own deadline or none, so the old one always ends. */
     void moveTo(OrderStatus next) {
         if (!status.canBecome(next)) {
             throw new IllegalStateException("Order " + id + " cannot go from " + status + " to " + next);
         }
         status = next;
+        deadline = null;
+    }
+
+    void answerWithin(Duration time) {
+        deadline = Instant.now().truncatedTo(ChronoUnit.MICROS).plus(time);
+    }
+
+    /** @return the number of this attempt */
+    int startPayment() {
+        paymentState = PaymentState.HOLDING;
+        paymentMessage = null;
+        return ++paymentAttempt;
+    }
+
+    void payment(PaymentState state, String message) {
+        paymentState = state;
+        paymentMessage = message;
+    }
+
+    void startCancelling(CancelReason reason) {
+        moveTo(OrderStatus.CANCELLING);
+        cancelReason = reason;
+    }
+
+    void undo(UndoStep step) {
+        undoing = step;
+    }
+
+    boolean isPast(Instant now) {
+        return deadline != null && !deadline.isAfter(now);
     }
 
     UUID id() {
@@ -84,6 +134,34 @@ class Order {
 
     OrderStatus status() {
         return status;
+    }
+
+    UUID customerId() {
+        return customerId;
+    }
+
+    PaymentState paymentState() {
+        return paymentState;
+    }
+
+    int paymentAttempt() {
+        return paymentAttempt;
+    }
+
+    String paymentMessage() {
+        return paymentMessage;
+    }
+
+    CancelReason cancelReason() {
+        return cancelReason;
+    }
+
+    UndoStep undoing() {
+        return undoing;
+    }
+
+    Instant deadline() {
+        return deadline;
     }
 
     UUID restaurantId() {

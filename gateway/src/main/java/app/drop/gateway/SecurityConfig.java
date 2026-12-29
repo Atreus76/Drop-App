@@ -23,7 +23,7 @@ class SecurityConfig {
                 .csrf(AbstractHttpConfigurer::disable)
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(a -> a
-                        .requestMatchers("/api/restaurants/mine").authenticated()
+                        .requestMatchers("/api/restaurants/mine", "/api/restaurants/*/tickets/**").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/restaurants/**", "/api/delivery-fee").permitAll()
                         .requestMatchers("/api/**").authenticated()
                         .anyRequest().permitAll())

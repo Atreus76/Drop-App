@@ -55,7 +55,7 @@ class MenuService {
         items.delete(item(restaurantId, itemId));
     }
 
-    private void checkOwner(UUID restaurantId, UUID userId) {
+    public void checkOwner(UUID restaurantId, UUID userId) {
         if (!restaurant(restaurantId).isOwnedBy(userId)) {
             throw new ApiException(HttpStatus.FORBIDDEN, "NOT_YOUR_RESTAURANT", "This restaurant belongs to someone else.");
         }
