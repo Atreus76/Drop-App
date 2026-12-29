@@ -52,9 +52,9 @@ class TicketController {
     }
 
     record TicketView(UUID orderId, long orderNumber, Ticket.Status status, List<Ticket.Item> items,
-                      Instant answerBy, Instant changedAt) {
+                      String driverName, Instant answerBy, Instant changedAt) {
         static TicketView of(Ticket t) {
-            return new TicketView(t.orderId(), t.orderNumber(), t.status(), t.items(), t.answerBy(), t.changedAt());
+            return new TicketView(t.orderId(), t.orderNumber(), t.status(), t.items(), t.driverName(), t.answerBy(), t.changedAt());
         }
     }
 }

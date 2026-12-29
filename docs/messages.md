@@ -9,10 +9,12 @@ JSON over Kafka. The classes are in `messages/`. Every message has a `type` and 
 | Topic | Written by | Read by | Types and extra fields |
 |---|---|---|---|
 | `payment.commands` | order | payment | `AuthorizePayment` {attempt, amount, paymentMethod}, `CapturePayment`, `CancelAuthorization` |
-| `restaurant.commands` | order | restaurant | `RequestAcceptance` {orderNumber, restaurantId, items: [{name, quantity}], answerBy}, `StartCooking`, `CancelTicket` |
-| `order.replies` | payment, restaurant | order | `PaymentAuthorized` {attempt}, `PaymentDeclined` {attempt, reason}, `PaymentCaptured`, `CaptureFailed` {reason}, `AuthorizationCancelled`, `RestaurantAccepted`, `RestaurantRejected`, `TicketCancelled` |
-| `order.events` | order | nobody yet | `OrderConfirmed` {customerId}, `OrderCancelled` {customerId, reason} |
-| `restaurant.events` | restaurant | nobody yet | `FoodReady` |
+| `restaurant.commands` | order | restaurant | `RequestAcceptance` {orderNumber, restaurantId, items: [{name, quantity}], answerBy}, `StartCooking` {driverName}, `CancelTicket` |
+| `delivery.commands` | order | delivery | `AssignDriver` {orderNumber, restaurantName, pickup: {lat, lng}, deliveryAddress, driverNote}, `ReleaseDriver` |
+| `order.replies` | payment, restaurant, delivery | order | `PaymentAuthorized` {attempt}, `PaymentDeclined` {attempt, reason}, `PaymentCaptured`, `CaptureFailed` {reason}, `AuthorizationCancelled`, `RestaurantAccepted`, `RestaurantRejected`, `TicketCancelled`, `DriverAssigned` {driverId, driverName}, `DriverReleased` |
+| `order.events` | order | nobody yet | `OrderConfirmed` {customerId}, `OrderCancelled` {customerId, reason}, `OrderDelivered` {customerId} |
+| `restaurant.events` | restaurant | delivery | `FoodReady` |
+| `delivery.events` | delivery | order, restaurant | `OrderPickedUp` {at}, `DeliveryCompleted` {at} |
 
 A message that fails is tried again after 1, 2, 4 and 8 seconds. Then it goes to the same topic with `.dead` at the end, and
 the log says `ALERT`. A message that cannot be read goes there at once. While a database is away, messages wait.

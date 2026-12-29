@@ -7,20 +7,25 @@ Amounts are whole đồng. IDs are UUIDs. Times are ISO 8601 in UTC.
 |---|---|---|
 | `GET /api/me` | logged in | 200 `{id, username, name, roles}` |
 | `GET /api/delivery-fee` | anyone | 200 `{deliveryFee}` |
-| `GET /api/restaurants` | anyone | 200 `[{id, name, description}]` |
+| `GET /api/restaurants` | anyone | 200 `[{id, name, description, location: {lat, lng}}]` |
 | `GET /api/restaurants/mine` | RESTAURANT | 200, same shape, only their own |
-| `GET /api/restaurants/{id}/menu` | anyone | 200 `{restaurant: {id, name, description}, items: [item]}` |
+| `GET /api/restaurants/{id}/menu` | anyone | 200 `{restaurant: {id, name, description, location}, items: [item]}` |
 | `POST /api/restaurants/{id}/menu/items` | its owner | 201 item |
 | `PATCH /api/restaurants/{id}/menu/items/{itemId}` | its owner | 200 item |
 | `DELETE /api/restaurants/{id}/menu/items/{itemId}` | its owner | 204 |
 | `POST /api/orders` | CUSTOMER | 201 order, with a `Location` header |
-| `GET /api/orders` | CUSTOMER | 200, their 50 newest: `[{id, number, status, restaurantName, total, placedAt}]` |
+| `GET /api/orders` | CUSTOMER | 200, their 50 newest: `[{id, number, status, restaurantName, total, placedAt, pickedUpAt}]` |
 | `GET /api/orders/{id}` | CUSTOMER | 200 order, only their own |
 | `POST /api/orders/{id}/payment` | CUSTOMER | 202 order. Body `{paymentMethod}`. The result comes later: read the order |
 | `POST /api/orders/{id}/cancel` | CUSTOMER | 200 order. Repeating it is fine |
 | `GET /api/restaurants/{id}/tickets` | its owner | 200 `[ticket]`: NEW, ACCEPTED, COOKING and READY, oldest first |
 | `POST /api/restaurants/{id}/tickets/{orderId}/accept`, `/reject`, `/ready` | its owner | 204. Repeating it is fine |
 | `GET /api/payments/{orderId}` | ADMIN | 200 payment |
+| `GET /api/drivers` | ADMIN | 200 `[{id, name, status, orderId, lastSeenAt}]` |
+| `PUT /api/driver/online` | DRIVER | 200 driver view. Body `{name, location: {lat, lng}}` |
+| `PUT /api/driver/location` | DRIVER | 200 driver view. Body `{lat, lng}`. Send it every 3 seconds |
+| `POST /api/driver/offline` | DRIVER | 204 |
+| `POST /api/driver/job/{orderId}/accept`, `/decline`, `/pickup`, `/deliver` | DRIVER | 204. Repeating is fine, except for `/decline` |
 
 **item**: `{id, name, description, price, available}`. To add one, send `name` (1 to 120 characters) and `price`
 (1 to 100,000,000); `description` (up to 500) and `available` (default true) are optional. PATCH takes any of the four.
@@ -46,22 +51,38 @@ they get the first order again and nothing new is ordered. If the request differ
 `ORDER_ALREADY_PLACED` with the first order's `orderId`. The header is optional.
 
 **order**: `{id, number, status, restaurantId, restaurantName, items: [{menuItemId, name, unitPrice, quantity, lineTotal}],
-foodTotal, deliveryFee, total, deliveryAddress, driverNote, placedAt, paymentState, paymentMessage, cancelReason, deadline, canCancel}`
+foodTotal, deliveryFee, total, deliveryAddress, driverNote, placedAt, paymentState, paymentMessage, cancelReason, deadline, canCancel,
+driverName, pickedUpAt, deliveredAt}`
 
-- `status`: `PENDING_PAYMENT`, `WAITING_RESTAURANT`, `CHARGING`, `CONFIRMED`, or `CANCELLING` and then `CANCELLED`.
-  `FINDING_DRIVER` and `DELIVERED` come in phase 3.
+- `status`: `PENDING_PAYMENT`, `WAITING_RESTAURANT`, `FINDING_DRIVER`, `CHARGING`, `CONFIRMED`, `DELIVERED`, or `CANCELLING`
+  and then `CANCELLED`. While `CONFIRMED`, `pickedUpAt` tells cooking from being on the road.
 - `paymentState`: `NONE`, `HOLDING`, `DECLINED`, `HELD`, `CHARGED`, `RELEASED`
-- `cancelReason`: `CUSTOMER`, `NOT_PAID_IN_TIME`, `RESTAURANT_REJECTED`, `RESTAURANT_NO_ANSWER`, `CHARGE_FAILED`, or null
+- `cancelReason`: `CUSTOMER`, `NOT_PAID_IN_TIME`, `RESTAURANT_REJECTED`, `RESTAURANT_NO_ANSWER`, `NO_DRIVER`, `CHARGE_FAILED`, or null
 - `deadline`: when the current step times out, or null
 
 **paymentMethod** is the card provider's ID for a card, never a card number. The simulated provider knows `pm_card_visa`,
 `pm_card_chargeDeclined`, and three for tests: `pm_sim_holdTimesOut` and `pm_sim_chargeTimesOut` move the money but lose
 the first answer, and `pm_sim_chargeFails` holds but refuses the charge.
 
-**ticket**: `{orderId, orderNumber, status, items: [{name, quantity}], answerBy, changedAt}`
+**ticket**: `{orderId, orderNumber, status, items: [{name, quantity}], driverName, answerBy, changedAt}`. It leaves the board when the
+driver has the food.
 
 **payment**: `{orderId, status, amount, attempt, tries, providerId, simulatedOperations: [{kind, amount}]}`. The operations
 are what the simulated provider really did: `HOLD`, `CHARGE`, `RELEASE`, `DECLINE`. With Stripe the list is null.
+
+**driver view**: `{status, job}`, the same answer for `online` and `location`. So one call reports the position, shows that the
+driver is still there, and brings news about jobs.
+
+- `status`: `OFFLINE`, `AVAILABLE`, `OFFERED`, `BUSY`
+- `job`: null, or `{orderId, orderNumber, status, restaurantName, pickup, dropoff, deliveryAddress, driverNote, foodReady,
+  offerExpiresAt}` with the status `OFFERED`, `ASSIGNED` or `PICKED_UP`
+
+An offer goes to the nearest free driver and lasts 30 seconds. Then, or after a decline, the next one is asked. A driver is asked at
+most once per order. If nobody accepts within 10 minutes, the order is cancelled with `NO_DRIVER`. A driver who is silent for 30
+seconds gets no new offers, but keeps the job they have.
+
+**Playing many drivers:** a token of the client `driver-simulator` may name any driver with the header `X-Driver-Id: <uuid>`. For
+everyone else the header means nothing.
 
 ## Errors
 
@@ -80,6 +101,9 @@ role: those have an empty body and a `WWW-Authenticate` header.
 | 409 | `PAYMENT_IN_PROGRESS`, `NOT_WAITING_FOR_PAYMENT` | A card is being checked, or the order is past that step |
 | 409 | `TOO_LATE_TO_CANCEL` | The charge is on its way or done |
 | 409 | `TICKET_CLOSED`, `ALREADY_ACCEPTED`, `NOT_COOKING` | The ticket is in another state |
+| 409 | `NOT_ONLINE`, `HAS_JOB` | The driver was never online, or wants to go offline with an offer or a job |
+| 409 | `OFFER_GONE` | The offer ran out, the order was cancelled, or the job is another driver's |
+| 409 | `NOT_ACCEPTED`, `ALREADY_ACCEPTED`, `FOOD_NOT_READY`, `NOT_PICKED_UP` | The job is at another step |
 | 422 | `RESTAURANT_NOT_FOUND`, `ITEM_NOT_ON_MENU` | The order names something that is not there |
 | 503 | `RESTAURANT_SERVICE_UNAVAILABLE` | The menu could not be read. Nothing was ordered |
 | 503 | `SERVICE_UNAVAILABLE` | The gateway could not reach a service |
@@ -89,6 +113,13 @@ role: those have an empty body and a `WWW-Authenticate` header.
 ```sh
 curl http://localhost:8180/realms/drop/protocol/openid-connect/token \
   -d grant_type=password -d client_id=drop-tests -d username=customer1 -d password=password
+```
+
+As the driver simulator (the secret is a demo value, in `infra/keycloak/drop-realm.json`):
+
+```sh
+curl http://localhost:8180/realms/drop/protocol/openid-connect/token \
+  -d grant_type=client_credentials -d client_id=driver-simulator -d client_secret=driver-simulator
 ```
 
 The client `drop-tests` exists only for this. The web pages use `drop-web`, with the authorization code flow and PKCE.

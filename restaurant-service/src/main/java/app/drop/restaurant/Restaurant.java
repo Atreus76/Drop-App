@@ -1,5 +1,6 @@
 package app.drop.restaurant;
 
+import app.drop.messages.Location;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 
@@ -13,6 +14,8 @@ class Restaurant {
     private UUID ownerId;
     private String name;
     private String description;
+    private double lat;
+    private double lng;
 
     protected Restaurant() {
     }
@@ -27,6 +30,10 @@ class Restaurant {
 
     String description() {
         return description;
+    }
+
+    Location location() {
+        return new Location(lat, lng);
     }
 
     boolean isOwnedBy(UUID userId) {

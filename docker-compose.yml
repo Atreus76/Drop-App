@@ -26,6 +26,7 @@ services:
       RESTAURANT_DB_PASSWORD: ${RESTAURANT_DB_PASSWORD:-restaurant}
       ORDER_DB_PASSWORD: ${ORDER_DB_PASSWORD:-orders}
       PAYMENT_DB_PASSWORD: ${PAYMENT_DB_PASSWORD:-payment}
+      DELIVERY_DB_PASSWORD: ${DELIVERY_DB_PASSWORD:-delivery}
     ports:
       - "127.0.0.1:5433:5432"
     volumes:
@@ -118,6 +119,7 @@ services:
       RESTAURANT_SERVICE_URL: http://restaurant-service:8080
       PAYMENT_DEADLINE: ${PAYMENT_DEADLINE:-15m}
       RESTAURANT_DEADLINE: ${RESTAURANT_DEADLINE:-5m}
+      DRIVER_DEADLINE: ${DRIVER_DEADLINE:-10m}
     depends_on: *stores
 
   payment-service:
@@ -138,6 +140,35 @@ services:
     extra_hosts: ["host.docker.internal:host-gateway"]
     depends_on: *stores
 
+  delivery-service:
+    <<: *service
+    build: { context: ., args: { SERVICE: delivery-service } }
+    environment:
+      <<: *jwt
+      DB_URL: jdbc:postgresql://postgres:5432/delivery
+      DB_USER: delivery
+      DB_PASSWORD: ${DELIVERY_DB_PASSWORD:-delivery}
+      KAFKA_SERVERS: kafka:9092
+      OFFER_TIME: ${OFFER_TIME:-30s}
+      DRIVER_SILENCE: ${DRIVER_SILENCE:-30s}
+    depends_on: *stores
+
+  # Fake drivers. They use the same API as a real one.
+  driver-simulator:
+    build: { context: ., args: { SERVICE: driver-simulator } }
+    restart: unless-stopped
+    mem_limit: 256m
+    environment:
+      GATEWAY_URL: http://gateway:8080
+      TOKEN_URL: http://keycloak:8080/realms/drop/protocol/openid-connect/token
+      DRIVERS: ${DRIVERS:-100}
+      TICK_MS: ${TICK_MS:-3000}
+      SPEED_KMH: ${SPEED_KMH:-300}
+    depends_on:
+      gateway: { condition: service_healthy }
+      keycloak: { condition: service_healthy }
+      delivery-service: { condition: service_healthy }
+
   gateway:
     <<: *service
     build: { context: ., args: { SERVICE: gateway } }
@@ -146,6 +177,7 @@ services:
       RESTAURANT_SERVICE_URL: http://restaurant-service:8080
       ORDER_SERVICE_URL: http://order-service:8080
       PAYMENT_SERVICE_URL: http://payment-service:8080
+      DELIVERY_SERVICE_URL: http://delivery-service:8080
     ports:
       - "127.0.0.1:8080:8080"
 

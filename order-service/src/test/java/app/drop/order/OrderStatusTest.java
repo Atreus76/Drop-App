@@ -1,5 +1,6 @@
 package app.drop.order;
 
+import app.drop.messages.Location;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -13,6 +14,7 @@ import static app.drop.order.OrderStatus.CANCELLING;
 import static app.drop.order.OrderStatus.CHARGING;
 import static app.drop.order.OrderStatus.CONFIRMED;
 import static app.drop.order.OrderStatus.DELIVERED;
+import static app.drop.order.OrderStatus.FINDING_DRIVER;
 import static app.drop.order.OrderStatus.PENDING_PAYMENT;
 import static app.drop.order.OrderStatus.WAITING_RESTAURANT;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -23,7 +25,7 @@ class OrderStatusTest {
     @Test
     void anOrderThatGoesWell() {
         var order = order();
-        for (var next : List.of(WAITING_RESTAURANT, CHARGING, CONFIRMED, DELIVERED)) {
+        for (var next : List.of(WAITING_RESTAURANT, FINDING_DRIVER, CHARGING, CONFIRMED, DELIVERED)) {
             order.moveTo(next);
         }
         assertThat(order.status()).isEqualTo(DELIVERED);
@@ -57,7 +59,7 @@ class OrderStatusTest {
     }
 
     private static Order order() {
-        return new Order(UUID.randomUUID(), UUID.randomUUID(), "Bếp Cô Hạnh",
+        return new Order(UUID.randomUUID(), UUID.randomUUID(), "Bếp Cô Hạnh", new Location(21.0245, 105.857),
                 List.of(new OrderLine(UUID.randomUUID(), "Phở", 65_000, 2)), 15_000, "24 Hàng Bài", null, null, Duration.ofMinutes(15));
     }
 }

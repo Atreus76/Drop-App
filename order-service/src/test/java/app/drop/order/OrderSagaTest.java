@@ -1,10 +1,18 @@
 package app.drop.order;
 
+import app.drop.messages.DeliveryCommand.AssignDriver;
+import app.drop.messages.DeliveryCommand.ReleaseDriver;
+import app.drop.messages.DeliveryEvent.DeliveryCompleted;
+import app.drop.messages.DeliveryEvent.OrderPickedUp;
+import app.drop.messages.Location;
 import app.drop.messages.Message;
 import app.drop.messages.OrderEvent.OrderCancelled;
 import app.drop.messages.OrderEvent.OrderConfirmed;
+import app.drop.messages.OrderEvent.OrderDelivered;
 import app.drop.messages.OrderReply.AuthorizationCancelled;
 import app.drop.messages.OrderReply.CaptureFailed;
+import app.drop.messages.OrderReply.DriverAssigned;
+import app.drop.messages.OrderReply.DriverReleased;
 import app.drop.messages.OrderReply.PaymentAuthorized;
 import app.drop.messages.OrderReply.PaymentCaptured;
 import app.drop.messages.OrderReply.PaymentDeclined;
@@ -28,6 +36,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.kafka.core.KafkaTemplate;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
@@ -57,23 +66,33 @@ class OrderSagaTest {
 
     @BeforeEach
     void placeAnOrder() {
-        id = orders.save(new Order(customer, UUID.randomUUID(), "Bếp Cô Hạnh",
+        id = orders.save(new Order(customer, UUID.randomUUID(), "Bếp Cô Hạnh", new Location(21.0245, 105.857),
                 List.of(new OrderLine(UUID.randomUUID(), "Phở", 65_000, 2)), 15_000, "24 Hàng Bài", null, null,
                 Duration.ofMinutes(15))).id();
     }
 
     @Test
-    void chargesAfterTheRestaurantAccepts() {
+    void chargesAfterADriverIsFound() {
         saga.pay(customer, id, "pm_card_visa");
         reply(new PaymentAuthorized(id, 1));
         expect(OrderStatus.WAITING_RESTAURANT, PaymentState.HELD);
         reply(new RestaurantAccepted(id));
+        expect(OrderStatus.FINDING_DRIVER, PaymentState.HELD);
+        reply(driver());
         expect(OrderStatus.CHARGING, PaymentState.HELD);
         reply(new PaymentCaptured(id));
         expect(OrderStatus.CONFIRMED, PaymentState.CHARGED);
+        var now = Instant.parse("2026-12-29T12:00:00Z");
+        saga.receiveDeliveryEvent(sent.record(new OrderPickedUp(id, now), UUID.randomUUID()));
+        expect(OrderStatus.CONFIRMED, PaymentState.CHARGED);
+        saga.receiveDeliveryEvent(sent.record(new DeliveryCompleted(id, now), UUID.randomUUID()));
+        expect(OrderStatus.DELIVERED, PaymentState.CHARGED);
+        assertThat(order().pickedUpAt()).isEqualTo(now);
 
-        expectSent(AuthorizePayment.class, CapturePayment.class, RequestAcceptance.class, StartCooking.class, OrderConfirmed.class);
-        assertThat(sent.about(id)).contains(new AuthorizePayment(id, 1, 145_000, "pm_card_visa"));
+        expectSent(AuthorizePayment.class, CapturePayment.class, RequestAcceptance.class, AssignDriver.class,
+                StartCooking.class, OrderConfirmed.class, OrderDelivered.class);
+        assertThat(sent.about(id)).contains(new AuthorizePayment(id, 1, 145_000, "pm_card_visa"),
+                new StartCooking(id, "Quân"));
     }
 
     @Test
@@ -83,11 +102,14 @@ class OrderSagaTest {
         saga.receive(sent.record(new RestaurantAccepted(id), messageId));
         saga.receive(sent.record(new RestaurantAccepted(id), messageId));
         reply(new RestaurantAccepted(id)); // and once more, as a new message
+        reply(driver());
+        reply(driver());
         reply(new PaymentCaptured(id));
         reply(new PaymentCaptured(id));
 
         expect(OrderStatus.CONFIRMED, PaymentState.CHARGED);
-        expectSent(AuthorizePayment.class, CapturePayment.class, RequestAcceptance.class, StartCooking.class, OrderConfirmed.class);
+        expectSent(AuthorizePayment.class, CapturePayment.class, RequestAcceptance.class, AssignDriver.class,
+                StartCooking.class, OrderConfirmed.class);
     }
 
     @Test
@@ -154,17 +176,50 @@ class OrderSagaTest {
 
     @Test
     void cannotBeCancelledOnceTheChargeIsOnItsWay() {
-        waitForRestaurant();
-        reply(new RestaurantAccepted(id));
+        waitForDriver();
+        reply(driver());
         assertThatThrownBy(() -> saga.cancel(customer, id)).hasMessageContaining("409");
         expect(OrderStatus.CHARGING, PaymentState.HELD);
     }
 
     @Test
-    void aFailedChargeUndoesTicketAndHold() {
-        waitForRestaurant();
-        reply(new RestaurantAccepted(id));
+    void withoutADriverEverythingIsUndoneLastStepFirst() {
+        waitForDriver();
+        timeIsUp();
+        await().untilAsserted(() -> expect(OrderStatus.CANCELLING, PaymentState.HELD));
+        assertThat(order().undoing()).isEqualTo(Order.UndoStep.DRIVER);
+        reply(new DriverReleased(id));
+        assertThat(order().undoing()).isEqualTo(Order.UndoStep.TICKET);
+        reply(new TicketCancelled(id));
+        assertThat(order().undoing()).isEqualTo(Order.UndoStep.HOLD);
+        reply(new AuthorizationCancelled(id));
+
+        expect(OrderStatus.CANCELLED, PaymentState.RELEASED);
+        assertThat(order().cancelReason()).isEqualTo(CancelReason.NO_DRIVER);
+        expectSent(AuthorizePayment.class, RequestAcceptance.class, AssignDriver.class,
+                ReleaseDriver.class, CancelTicket.class, CancelAuthorization.class, OrderCancelled.class);
+    }
+
+    @Test
+    void aDriverWhoAcceptsJustAfterTheCancelIsFreed() {
+        waitForDriver();
+        saga.cancel(customer, id);
+        reply(driver()); // was on its way while the customer cancelled
+        expect(OrderStatus.CANCELLING, PaymentState.HELD);
+        reply(new DriverReleased(id));
+        reply(new TicketCancelled(id));
+        reply(new AuthorizationCancelled(id));
+        expect(OrderStatus.CANCELLED, PaymentState.RELEASED);
+        expectSent(AuthorizePayment.class, RequestAcceptance.class, AssignDriver.class,
+                ReleaseDriver.class, CancelTicket.class, CancelAuthorization.class, OrderCancelled.class);
+    }
+
+    @Test
+    void aFailedChargeUndoesDriverTicketAndHold() {
+        waitForDriver();
+        reply(driver());
         reply(new CaptureFailed(id, "Your bank refused the charge."));
+        reply(new DriverReleased(id));
         reply(new TicketCancelled(id));
         reply(new AuthorizationCancelled(id));
         expect(OrderStatus.CANCELLED, PaymentState.RELEASED);
@@ -183,6 +238,15 @@ class OrderSagaTest {
     private void waitForRestaurant() {
         saga.pay(customer, id, "pm_card_visa");
         reply(new PaymentAuthorized(id, 1));
+    }
+
+    private void waitForDriver() {
+        waitForRestaurant();
+        reply(new RestaurantAccepted(id));
+    }
+
+    private DriverAssigned driver() {
+        return new DriverAssigned(id, UUID.randomUUID(), "Quân");
     }
 
     private void reply(Message message) {

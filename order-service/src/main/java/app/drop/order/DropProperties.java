@@ -8,7 +8,7 @@ import java.time.Duration;
 record DropProperties(long deliveryFee, RestaurantService restaurantService, Deadlines deadlines) {
 
     /** How long the saga waits. */
-    record Deadlines(Duration payment, Duration restaurant) {
+    record Deadlines(Duration payment, Duration restaurant, Duration driver) {
     }
 
     record RestaurantService(String url, Duration connectTimeout, Duration readTimeout) {

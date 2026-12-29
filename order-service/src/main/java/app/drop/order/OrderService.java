@@ -49,7 +49,7 @@ class OrderService {
         var menu = menus.menuOf(basket.restaurantId()).orElseThrow(() -> new ApiException(
                 HttpStatus.UNPROCESSABLE_CONTENT, "RESTAURANT_NOT_FOUND", "There is no such restaurant."));
 
-        var order = new Order(customerId, menu.restaurant().id(), menu.restaurant().name(),
+        var order = new Order(customerId, menu.restaurant().id(), menu.restaurant().name(), menu.restaurant().location(),
                 copyFromMenu(menu, basket.quantities()), properties.deliveryFee(),
                 basket.deliveryAddress(), basket.driverNote(), key,
                 properties.deadlines().payment());

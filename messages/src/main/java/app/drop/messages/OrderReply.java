@@ -13,7 +13,9 @@ import java.util.UUID;
         @JsonSubTypes.Type(OrderReply.AuthorizationCancelled.class),
         @JsonSubTypes.Type(OrderReply.RestaurantAccepted.class),
         @JsonSubTypes.Type(OrderReply.RestaurantRejected.class),
-        @JsonSubTypes.Type(OrderReply.TicketCancelled.class)})
+        @JsonSubTypes.Type(OrderReply.TicketCancelled.class),
+        @JsonSubTypes.Type(OrderReply.DriverAssigned.class),
+        @JsonSubTypes.Type(OrderReply.DriverReleased.class)})
 public sealed interface OrderReply extends Message {
 
     record PaymentAuthorized(UUID orderId, int attempt) implements OrderReply {
@@ -39,5 +41,11 @@ public sealed interface OrderReply extends Message {
     }
 
     record TicketCancelled(UUID orderId) implements OrderReply {
+    }
+
+    record DriverAssigned(UUID orderId, UUID driverId, String driverName) implements OrderReply {
+    }
+
+    record DriverReleased(UUID orderId) implements OrderReply {
     }
 }
