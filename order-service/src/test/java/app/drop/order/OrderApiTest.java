@@ -161,6 +161,19 @@ class OrderApiTest {
         assertThat(orders.findTop50ByCustomerIdOrderByPlacedAtDesc(customer)).hasSize(1);
     }
 
+    @Test
+    void theSameKeyWithAnotherAddressIsRefused() throws Exception {
+        var key = UUID.randomUUID();
+        var request = post("/api/orders").with(customer(customer)).header("Idempotency-Key", key)
+                .contentType(MediaType.APPLICATION_JSON);
+        String id = JsonPath.read(http.perform(request.content(basket(PHO, "1")))
+                .andReturn().getResponse().getContentAsString(), "$.id");
+        http.perform(request.content(basket(PHO, "1").replace("24", "42")))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ORDER_ALREADY_PLACED"))
+                .andExpect(jsonPath("$.orderId").value(id));
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"", "\\u00a0", "\\u2003", "a\\u0000", "\\ud800"})
     void badAddressesAreRejected(String address) throws Exception {
