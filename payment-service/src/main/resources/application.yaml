@@ -24,6 +24,8 @@ spring:
     consumer:
       group-id: payment-service
       auto-offset-reset: earliest
+      # After a crash, Kafka gives the work back after this time and not after its usual 45 seconds.
+      properties: { session.timeout.ms: 10000, heartbeat.interval.ms: 3000 }
     listener.concurrency: 3
   security.oauth2.resourceserver.jwt:
     issuer-uri: ${JWT_ISSUER:http://localhost:8180/realms/drop}

@@ -15,12 +15,21 @@ const routes = [
   [/^#\/orders$/, orderList],
   [/^#\/orders\/([\w-]+)$/, orderPage],
   [/^#\/my-menu$/, menuEditor],
+  [/^#\/board$/, board],
 ];
 
+// Pages that follow something live set this, and it stops when the user moves on.
+let refresh = null;
+function every(seconds, work) {
+  clearInterval(refresh);
+  refresh = setInterval(work, seconds * 1000);
+}
+
 async function show() {
+  clearInterval(refresh);
   const hash = location.hash || '#/';
   const [, page, match] = routes.map(([pattern, p]) => [pattern, p, hash.match(pattern)]).find((r) => r[2]) ?? [null, home, []];
-  document.body.className = page === menuEditor ? 'kitchen' : '';
+  document.body.className = page === menuEditor || page === board ? 'kitchen' : '';
   try {
     const content = await page(...match.slice(1));
     if ((location.hash || '#/') !== hash) return; // the user has already moved on
@@ -37,6 +46,7 @@ function header() {
   return h('header', { class: 'top' }, h('div', { class: 'wide' },
     h('a', { class: 'brand', href: '#/' }, 'Mâm'),
     h('nav', { 'aria-label': 'Account' },
+      isOwner() && h('a', { href: '#/board' }, 'Orders'),
       isOwner() && h('a', { href: '#/my-menu' }, 'Edit menu'),
       me && !isOwner() && h('a', { href: '#/orders' }, 'My orders'),
       me && h('span', {}, me.name),
@@ -107,7 +117,8 @@ async function checkout() {
   const total = basket.food() + deliveryFee;
   const address = h('input', { id: 'address', required: true, maxlength: 300, autocomplete: 'street-address' });
   const note = h('input', { id: 'note', maxlength: 300 });
-  const button = h('button', { class: 'primary' }, `Place order for ${money(total)}`);
+  const card = cardForm();
+  const button = h('button', { class: 'primary' }, `Hold ${money(total)} and order`);
 
   async function place(event) {
     event.preventDefault();
@@ -116,12 +127,16 @@ async function checkout() {
       address.reportValidity();
       return;
     }
+    const paymentMethod = card.read();
+    if (!paymentMethod) return;
     button.disabled = true;
     try {
       const order = await api('POST', '/orders', {
         restaurantId, items: lines.map((l) => ({ menuItemId: l.id, quantity: l.quantity })),
         deliveryAddress: address.value, driverNote: note.value, expectedTotal: total,
       }, { 'Idempotency-Key': key });
+      // The order exists now. If paying fails, the order page offers it again.
+      await api('POST', `/orders/${order.id}/payment`, { paymentMethod }).catch((e) => { sayAfterMove = e.message; });
       basket.clear();
       location.hash = `#/orders/${order.id}`;
     } catch (e) {
@@ -140,26 +155,74 @@ async function checkout() {
 
   return [header(), h('main', { class: 'wide' }, h('form', { class: 'split', onsubmit: place },
     h('section', { class: 'stack' },
-      h('div', {}, h('h1', {}, 'Where should we bring it?'),
-        h('p', { class: 'quiet' }, 'Card payment is not built yet, so nothing is charged.')),
+      h('div', {}, h('h1', {}, 'We hold the money first'),
+        h('p', { class: 'quiet' }, 'Your card is charged only when the restaurant has accepted. If they can’t, the hold is released.')),
       h('div', { class: 'panel stack' }, h('h2', {}, 'Deliver to'),
         h('label', { for: 'address' }, 'Address'), address,
-        h('label', { for: 'note' }, 'Note for the driver (optional)'), note)),
+        h('label', { for: 'note' }, 'Note for the driver (optional)'), note),
+      card.element),
     h('aside', { class: 'panel stack', 'aria-label': 'Order summary' }, h('h2', {}, restaurantName),
       lines.map((l) => row(`${l.quantity} × ${l.name}`, l.price * l.quantity)),
-      sums(basket.food(), deliveryFee, 'Total'), button)))];
+      sums(basket.food(), deliveryFee, 'To hold now'), button,
+      h('p', { class: 'quiet' }, 'You can cancel free of charge until your card is charged.'))))];
 }
 
-const STATUS = {
-  PENDING_PAYMENT: ['We have your order', 'Next is holding the money on your card. That step is not built yet, so the order waits here.', 0],
-  WAITING_RESTAURANT: ['Waiting for the restaurant', 'They have 5 minutes to accept.', 1],
-  FINDING_DRIVER: ['Finding you a driver', 'The restaurant said yes. We’re offering the delivery to the nearest drivers.', 2],
-  CONFIRMED: ['Your food is being cooked', 'Your driver will collect it when it’s ready.', 3],
-  DELIVERED: ['Enjoy your meal', 'Your order was delivered.', 6],
-  CANCELLING: ['Cancelling your order', 'We’re releasing the hold on your card.', -1],
-  CANCELLED: ['Order cancelled', 'You were not charged.', -1],
+/**
+ * Only Stripe's public test cards work, and only their name is sent to our server. A real card number must never
+ * reach it: with real cards, Stripe's own form would stand here.
+ */
+const TEST_CARDS = { 4242424242424242: 'pm_card_visa', 4000000000000002: 'pm_card_chargeDeclined' };
+
+function cardForm() {
+  const number = h('input', { id: 'card', inputmode: 'numeric', autocomplete: 'off', placeholder: '4242 4242 4242 4242' });
+  return {
+    element: h('div', { class: 'panel stack' },
+      h('div', { class: 'row' }, h('h2', {}, 'Card'), h('span', { class: 'quiet' }, 'Test mode: no real money moves')),
+      h('label', { for: 'card' }, 'Card number'), number,
+      h('p', { class: 'quiet' }, 'Use 4242 4242 4242 4242 to pay, or 4000 0000 0000 0002 to see a declined card.')),
+    /** The provider's name for the card, or null after telling the customer what is wrong. */
+    read() {
+      const method = TEST_CARDS[number.value.replace(/\D/g, '')];
+      if (!method) {
+        say('Please use one of the two test cards. Never type a real card number here.');
+        number.focus();
+      }
+      return method ?? null;
+    },
+  };
+}
+
+const CANCELLED_BECAUSE = {
+  CUSTOMER: ['Order cancelled', 'You cancelled in time.'],
+  NOT_PAID_IN_TIME: ['Order cancelled', 'It was not paid in time.'],
+  RESTAURANT_REJECTED: ['The restaurant can’t take your order', 'They said no this time.'],
+  RESTAURANT_NO_ANSWER: ['The restaurant didn’t answer', 'They had 5 minutes, so we cancelled your order.'],
+  CHARGE_FAILED: ['Your card could not be charged', 'So we cancelled your order.'],
 };
-const STEPS = ['Money held', 'Restaurant’s answer', 'Driver, then payment', 'Cooking', 'On the way to you', 'Delivered'];
+
+/** Title, explanation and the step that is going on now, or -1. */
+function describe(o) {
+  switch (o.status) {
+    case 'PENDING_PAYMENT':
+      if (o.paymentState === 'HOLDING') return ['Checking your card', 'We’re placing a hold. This takes a few seconds.', 0];
+      if (o.paymentState === 'DECLINED') return ['That card didn’t work', `${o.paymentMessage} Nothing was charged. You can try another card.`, 0];
+      return ['Choose how to pay', 'We keep your order until ' + time(o.deadline) + '.', 0];
+    case 'WAITING_RESTAURANT': return ['Waiting for the restaurant', `${o.restaurantName} has until ${time(o.deadline)} to accept. If they can’t, we release the hold on your card.`, 1];
+    case 'FINDING_DRIVER': return ['Finding you a driver', 'The restaurant said yes. We’re offering the delivery to the nearest drivers.', 2];
+    case 'CHARGING': return ['The restaurant said yes', 'We’re charging your card.', 2];
+    case 'CONFIRMED': return ['Your food is being cooked', 'Your card is charged. Finding a driver is not built yet, so the order stops here.', 3];
+    case 'DELIVERED': return ['Enjoy your meal', 'Your order was delivered.', 6];
+    case 'CANCELLING': return [CANCELLED_BECAUSE[o.cancelReason][0], 'We’re releasing the hold on your card.', -1];
+    default: return [CANCELLED_BECAUSE[o.cancelReason][0], `${CANCELLED_BECAUSE[o.cancelReason][1]} You were not charged.`, -1];
+  }
+}
+const STATUS = {
+  PENDING_PAYMENT: 'Waiting for payment', WAITING_RESTAURANT: 'Waiting for the restaurant', FINDING_DRIVER: 'Finding a driver',
+  CHARGING: 'Charging your card', CONFIRMED: 'Being cooked', DELIVERED: 'Delivered', CANCELLING: 'Being cancelled', CANCELLED: 'Cancelled',
+};
+const MONEY = { HOLDING: 'Being held', HELD: 'On hold, not charged yet', CHARGED: 'Charged to your card' };
+const time = (iso) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const STEPS = ['Money held', 'Restaurant’s answer', 'Payment', 'Cooking', 'On the way to you', 'Delivered'];
 
 async function orderList() {
   if (!isLoggedIn()) {
@@ -171,21 +234,129 @@ async function orderList() {
     orders.length === 0 && h('p', { class: 'quiet' }, 'You haven’t ordered anything yet.'),
     orders.map((o) => h('a', { class: 'panel order-row', href: `#/orders/${o.id}` },
       h('div', { class: 'grow' }, h('strong', {}, `${o.restaurantName}, order ${o.number}`),
-        h('div', { class: 'quiet' }, `${new Date(o.placedAt).toLocaleString()} · ${STATUS[o.status][0]}`)),
+        h('div', { class: 'quiet' }, `${new Date(o.placedAt).toLocaleString()} · ${STATUS[o.status]}`)),
       h('strong', {}, money(o.total)))))];
 }
 
 async function orderPage(id) {
-  const order = await api('GET', `/orders/${id}`);
-  const [title, detail, at] = STATUS[order.status];
-  return [header(), h('main', { class: 'narrow' }, h('div', { class: 'panel stack' },
-    h('div', {}, h('p', { class: 'quiet' }, `Order ${order.number}`), h('h1', {}, title), h('p', { class: 'quiet' }, detail)),
-    at >= 0 && h('ol', { class: 'steps' }, STEPS.map((label, i) =>
-      h('li', { class: i < at ? 'done' : i === at ? 'now' : '', 'aria-current': i === at && 'step' }, label))),
-    h('hr'), h('h2', {}, order.restaurantName),
-    order.items.map((i) => row(`${i.quantity} × ${i.name}`, i.lineTotal)),
-    sums(order.foodTotal, order.deliveryFee, 'Total'),
-    h('p', { class: 'quiet' }, `To ${order.deliveryAddress}${order.driverNote ? `. ${order.driverNote}` : ''}`)))];
+  if (!isLoggedIn()) {
+    await login();
+    return new Promise(() => {});
+  }
+  const panel = h('div', { class: 'panel stack', 'aria-live': 'polite' });
+  const payment = h('div', { class: 'stack' });
+  let shown = '';
+  let busy = false;
+
+  async function act(path, body) {
+    busy = true;
+    try {
+      draw(await api('POST', `/orders/${id}/${path}`, body));
+    } catch (e) {
+      say(e.message);
+    } finally {
+      busy = false;
+    }
+  }
+
+  function draw(o) {
+    if (JSON.stringify(o) === shown) return; // keep what the customer is typing
+    shown = JSON.stringify(o);
+    const [title, detail, at] = describe(o);
+    const cancelled = at < 0;
+    panel.replaceChildren(...[
+      h('div', {}, h('p', { class: 'quiet' }, `Order ${o.number}`), h('h1', {}, title), h('p', { class: 'quiet' }, detail)),
+      !cancelled && h('ol', { class: 'steps' }, STEPS.map((label, i) =>
+        h('li', { class: i < at ? 'done' : i === at ? 'now' : '', 'aria-current': i === at && 'step' }, label))),
+      h('hr'), h('h2', {}, o.restaurantName),
+      o.items.map((i) => row(`${i.quantity} × ${i.name}`, i.lineTotal)),
+      sums(o.foodTotal, o.deliveryFee, MONEY[o.paymentState] ?? 'Total'),
+      h('p', { class: 'quiet' }, `To ${o.deliveryAddress}${o.driverNote ? `. ${o.driverNote}` : ''}`),
+      o.canCancel && h('button', { class: 'outline', onclick: () => act('cancel') }, 'Cancel order'),
+      cancelled && h('a', { class: 'primary', href: '#/' }, 'Back to the restaurants'),
+    ].flat().filter(Boolean));
+    if (o.status === 'PENDING_PAYMENT' && o.paymentState !== 'HOLDING') {
+      const card = cardForm();
+      payment.replaceChildren(card.element, h('button', { class: 'primary', onclick: () => {
+        const paymentMethod = card.read();
+        if (paymentMethod && !busy) act('payment', { paymentMethod });
+      } }, `Hold ${money(o.total)}`));
+    } else payment.replaceChildren();
+    if (['CONFIRMED', 'DELIVERED', 'CANCELLED'].includes(o.status)) clearInterval(refresh);
+  }
+
+  draw(await api('GET', `/orders/${id}`));
+  if (location.hash === `#/orders/${id}`) {
+    every(2, async () => {
+      if (busy) return;
+      const o = await api('GET', `/orders/${id}`).catch(() => null);
+      if (o && !busy && location.hash === `#/orders/${id}`) draw(o);
+    });
+  }
+  return [header(), h('main', { class: 'narrow stack' }, panel, payment)];
+}
+
+const COLUMNS = [
+  ['NEW', 'New', 'Answer before the time runs out'],
+  ['ACCEPTED', 'Taking the payment', 'Don’t cook yet'],
+  ['COOKING', 'Cook now', 'Paid'],
+  ['READY', 'Ready', 'Waiting to be collected'],
+];
+
+async function board() {
+  const [restaurant] = await api('GET', '/restaurants/mine');
+  if (!restaurant) return [header(), h('main', { class: 'narrow' }, h('h1', {}, 'You have no restaurant yet'))];
+  const path = `/restaurants/${restaurant.id}/tickets`;
+  const summary = h('p', { class: 'quiet', 'aria-live': 'polite' });
+  const columns = h('div', { class: 'board' });
+
+  async function answer(ticket, what) {
+    try {
+      await api('POST', `${path}/${ticket.orderId}/${what}`);
+    } catch (e) {
+      say(e.message);
+    }
+    await load();
+  }
+
+  function ticketCard(t) {
+    const left = Math.max(0, Math.floor((new Date(t.answerBy) - Date.now()) / 1000));
+    return h('article', { class: `ticket ${t.status === 'NEW' ? 'new' : ''}` },
+      h('div', { class: 'row' }, h('h3', {}, String(t.orderNumber)),
+        h('strong', {}, t.status === 'NEW' ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')} left` : `Since ${time(t.changedAt)}`)),
+      h('ul', {}, t.items.map((i) => h('li', {}, `${i.quantity} × ${i.name}`))),
+      t.status === 'NEW' && h('div', { class: 'answers' },
+        h('button', { class: 'outline', 'aria-label': `Reject order ${t.orderNumber}`, onclick: () => answer(t, 'reject') }, 'Reject'),
+        h('button', { class: 'dark', 'aria-label': `Accept order ${t.orderNumber}`, onclick: () => answer(t, 'accept') }, 'Accept')),
+      t.status === 'COOKING' && h('button', { class: 'dark', 'aria-label': `Order ${t.orderNumber} is ready`, onclick: () => answer(t, 'ready') }, 'Food is ready'));
+  }
+
+  let tickets = [];
+  function draw() {
+    const waiting = tickets.filter((t) => t.status === 'NEW').length;
+    summary.textContent = waiting === 0 ? 'Nothing waiting for an answer' : waiting === 1 ? '1 order needs an answer' : `${waiting} orders need an answer`;
+    // Drawing replaces the buttons, so keep the keyboard where it was.
+    const focused = document.activeElement?.getAttribute('aria-label');
+    columns.replaceChildren(...COLUMNS.map(([status, title, hint]) => {
+      const mine = tickets.filter((t) => t.status === status);
+      return h('section', { class: 'column' },
+        h('div', { class: 'row' }, h('h2', {}, title), h('span', {}, String(mine.length))),
+        h('p', { class: 'quiet' }, hint),
+        mine.length ? mine.map(ticketCard) : h('p', { class: 'quiet' }, 'No orders here'));
+    }));
+    if (focused) [...columns.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === focused)?.focus();
+  }
+  async function load() {
+    tickets = await api('GET', path);
+    draw();
+  }
+
+  await load();
+  if (location.hash === '#/board') {
+    let ticks = 0;
+    every(1, () => (++ticks % 2 ? draw() : load().catch(() => {})));
+  }
+  return [header(), h('main', { class: 'wide stack' }, h('div', {}, h('h1', {}, restaurant.name), summary), columns)];
 }
 
 async function menuEditor() {
@@ -291,7 +462,7 @@ const back = await finishLogin().catch(() => {
 });
 if (isLoggedIn()) {
   me = await api('GET', '/me').catch(() => null);
-  if (isOwner() && (back === '#/' || back === '')) history.replaceState(null, '', '#/my-menu');
+  if (isOwner() && (back === '#/' || back === '')) history.replaceState(null, '', '#/board');
 }
 window.addEventListener('hashchange', async () => {
   document.getElementById('message').className = '';
