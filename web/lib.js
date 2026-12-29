@@ -22,8 +22,7 @@ export class ApiError extends Error {
   }
 }
 
-export async function api(method, path, body) {
-  const headers = {};
+export async function api(method, path, body, headers = {}) {
   const access = await token();
   if (access) headers.Authorization = `Bearer ${access}`;
   if (body) headers['Content-Type'] = 'application/json';

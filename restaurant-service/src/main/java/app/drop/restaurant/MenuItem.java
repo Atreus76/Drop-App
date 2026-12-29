@@ -3,11 +3,14 @@ package app.drop.restaurant;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import org.hibernate.annotations.DynamicUpdate;
 
 import java.time.Instant;
 import java.util.UUID;
 
+/** DynamicUpdate writes only the columns that changed, so two people who edit different fields both succeed. */
 @Entity
+@DynamicUpdate
 @Table(name = "menu_item")
 class MenuItem {
 

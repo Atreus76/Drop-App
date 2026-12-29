@@ -12,5 +12,8 @@ interface OrderRepository extends JpaRepository<Order, UUID> {
     @EntityGraph(attributePaths = "lines")
     Optional<Order> findByIdAndCustomerId(UUID id, UUID customerId);
 
+    @EntityGraph(attributePaths = "lines")
+    Optional<Order> findByCustomerIdAndIdempotencyKey(UUID customerId, UUID idempotencyKey);
+
     List<Order> findTop50ByCustomerIdOrderByPlacedAtDesc(UUID customerId);
 }

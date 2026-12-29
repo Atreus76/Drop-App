@@ -139,6 +139,8 @@ class Phase1OrderTest {
         var body = new HashMap<>(order(mine, List.of(line(pho, 1))));
         body.put("deliveryAddress", " ");
         refused(body, 400);
+        body.put("deliveryAddress", "a\u0000b");
+        refused(body, 400);
         body.remove("deliveryAddress");
         refused(body, 400);
     }

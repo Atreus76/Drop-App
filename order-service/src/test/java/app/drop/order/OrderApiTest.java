@@ -26,7 +26,11 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
@@ -134,6 +138,33 @@ class OrderApiTest {
                   {"menuItemId": "%s", "quantity": 1}, {"menuItemId": "%s", "quantity": 2}]}""".formatted(RESTAURANT, PHO, PHO))
                 .andExpect(jsonPath("$.items", hasSize(1)))
                 .andExpect(jsonPath("$.items[0].quantity").value(3));
+    }
+
+    @Test
+    void theSameKeyGivesTheSameOrder() throws Exception {
+        var key = UUID.randomUUID();
+        var answers = new HashSet<String>();
+        try (var threads = Executors.newFixedThreadPool(5)) {
+            var tries = new ArrayList<Future<String>>();
+            for (int i = 0; i < 5; i++) {
+                tries.add(threads.submit(() -> http.perform(post("/api/orders").with(customer(customer))
+                                .header("Idempotency-Key", key)
+                                .contentType(MediaType.APPLICATION_JSON).content(basket(PHO, "1")))
+                        .andExpect(status().isCreated())
+                        .andReturn().getResponse().getContentAsString(UTF_8)));
+            }
+            for (var t : tries) {
+                answers.add(t.get());
+            }
+        }
+        assertThat(answers).hasSize(1);
+        assertThat(orders.findTop50ByCustomerIdOrderByPlacedAtDesc(customer)).hasSize(1);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "\\u00a0", "\\u2003", "a\\u0000", "\\ud800"})
+    void badAddressesAreRejected(String address) throws Exception {
+        place(basket(PHO, "1").replace("24 Hàng Bài", address)).andExpect(status().isBadRequest());
     }
 
     @Test

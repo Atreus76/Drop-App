@@ -36,6 +36,9 @@ Amounts are whole đồng. IDs are UUIDs. Times are ISO 8601 in UTC.
 300 characters. `driverNote` and `expectedTotal` are optional. Prices always come from the menu; `expectedTotal` is only
 compared with the result, so that nobody pays a price they have not seen.
 
+To make trying again safe, send a header `Idempotency-Key` with a new UUID per order. If the same customer repeats a key,
+they get the first order again and nothing new is ordered. The header is optional.
+
 **order**: `{id, number, status, restaurantId, restaurantName, items: [{menuItemId, name, unitPrice, quantity, lineTotal}],
 foodTotal, deliveryFee, total, deliveryAddress, driverNote, placedAt}`
 

@@ -55,6 +55,6 @@ class OrderStatusTest {
 
     private static Order order() {
         return new Order(UUID.randomUUID(), UUID.randomUUID(), "Bếp Cô Hạnh",
-                List.of(new OrderLine(UUID.randomUUID(), "Phở", 65_000, 2)), 15_000, "24 Hàng Bài", null);
+                List.of(new OrderLine(UUID.randomUUID(), "Phở", 65_000, 2)), 15_000, "24 Hàng Bài", null, null);
     }
 }

@@ -112,6 +112,14 @@ class MenuApiTest {
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"", " ", "\\u00a0", "\\u2003", "a\\u0000", "\\ud800"})
+    void badNamesAreRejected(String name) throws Exception {
+        http.perform(patch(PHO).with(user(11, "RESTAURANT")).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\": \"" + name + "\"}"))
+                .andExpect(status().isBadRequest());
+    }
+
     private static RequestPostProcessor user(int number, String role) {
         return jwt().jwt(j -> j.subject("00000000-0000-0000-0000-%012d".formatted(number)))
                 .authorities(new SimpleGrantedAuthority("ROLE_" + role));
