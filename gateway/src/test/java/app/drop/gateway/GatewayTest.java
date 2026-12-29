@@ -66,6 +66,7 @@ class GatewayTest {
     void theRestNeedsALogin() throws Exception {
         http.perform(get("/api/me")).andExpect(status().isUnauthorized());
         http.perform(get("/api/orders")).andExpect(status().isUnauthorized());
+        http.perform(get("/api/drivers")).andExpect(status().isUnauthorized());
         http.perform(get("/api/restaurants/mine")).andExpect(status().isUnauthorized());
         http.perform(post("/api/restaurants/1/menu/items")).andExpect(status().isUnauthorized());
     }

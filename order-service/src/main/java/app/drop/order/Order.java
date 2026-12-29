@@ -1,5 +1,6 @@
 package app.drop.order;
 
+import app.drop.messages.Location;
 import jakarta.persistence.CollectionTable;
 import jakarta.persistence.Column;
 import jakarta.persistence.ElementCollection;
@@ -35,6 +36,9 @@ class Order {
     private OrderStatus status;
     private UUID restaurantId;
     private String restaurantName;
+    /** Where the driver collects the food. */
+    private double pickupLat;
+    private double pickupLng;
     @ElementCollection
     @CollectionTable(name = "order_line", joinColumns = @JoinColumn(name = "order_id"))
     @OrderColumn(name = "position")
@@ -55,18 +59,22 @@ class Order {
     @Enumerated(EnumType.STRING)
     private UndoStep undoing;
     private Instant deadline;
+    private UUID driverId;
+    private String driverName;
+    private Instant pickedUpAt;
+    private Instant deliveredAt;
     @Version
     private Integer version;
 
     /** The steps that can be undone, in the order in which they are undone. */
     enum UndoStep {
-        TICKET, HOLD
+        DRIVER, TICKET, HOLD
     }
 
     protected Order() {
     }
 
-    Order(UUID customerId, UUID restaurantId, String restaurantName, List<OrderLine> lines,
+    Order(UUID customerId, UUID restaurantId, String restaurantName, Location pickup, List<OrderLine> lines,
           long deliveryFee, String deliveryAddress, String driverNote, UUID idempotencyKey,
           Duration timeToPay) {
         this.id = UUID.randomUUID();
@@ -74,6 +82,8 @@ class Order {
         this.status = OrderStatus.PENDING_PAYMENT;
         this.restaurantId = restaurantId;
         this.restaurantName = restaurantName;
+        this.pickupLat = pickup.lat();
+        this.pickupLng = pickup.lng();
         this.lines.addAll(lines);
         this.foodTotal = lines.stream().mapToLong(OrderLine::total).sum();
         this.deliveryFee = deliveryFee;
@@ -109,6 +119,20 @@ class Order {
     void payment(PaymentState state, String message) {
         paymentState = state;
         paymentMessage = message;
+    }
+
+    void driver(UUID id, String name) {
+        driverId = id;
+        driverName = name;
+    }
+
+    void pickedUp(Instant at) {
+        pickedUpAt = at;
+    }
+
+    void delivered(Instant at) {
+        moveTo(OrderStatus.DELIVERED);
+        deliveredAt = at;
     }
 
     void startCancelling(CancelReason reason) {
@@ -170,6 +194,22 @@ class Order {
 
     String restaurantName() {
         return restaurantName;
+    }
+
+    Location pickup() {
+        return new Location(pickupLat, pickupLng);
+    }
+
+    String driverName() {
+        return driverName;
+    }
+
+    Instant pickedUpAt() {
+        return pickedUpAt;
+    }
+
+    Instant deliveredAt() {
+        return deliveredAt;
     }
 
     List<OrderLine> lines() {

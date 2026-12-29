@@ -27,6 +27,8 @@ class Ticket {
         REJECTED,
         COOKING,
         READY,
+        /** The driver has the food. */
+        COLLECTED,
         CANCELLED
     }
 
@@ -44,6 +46,7 @@ class Ticket {
     @CollectionTable(name = "ticket_item", joinColumns = @JoinColumn(name = "order_id"))
     @OrderColumn(name = "position")
     private List<Item> items = new ArrayList<>();
+    private String driverName;
     private Instant answerBy;
     private Instant receivedAt;
     private Instant changedAt;
@@ -73,6 +76,11 @@ class Ticket {
         this.changedAt = Instant.now();
     }
 
+    void startCooking(String driverName) {
+        this.driverName = driverName;
+        moveTo(Status.COOKING);
+    }
+
     UUID orderId() {
         return orderId;
     }
@@ -91,6 +99,11 @@ class Ticket {
 
     List<Item> items() {
         return List.copyOf(items);
+    }
+
+    /** Null until cooking starts. */
+    String driverName() {
+        return driverName;
     }
 
     Instant answerBy() {

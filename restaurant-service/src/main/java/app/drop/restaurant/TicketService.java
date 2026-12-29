@@ -1,5 +1,8 @@
 package app.drop.restaurant;
 
+import app.drop.messages.DeliveryEvent;
+import app.drop.messages.DeliveryEvent.DeliveryCompleted;
+import app.drop.messages.DeliveryEvent.OrderPickedUp;
 import app.drop.messages.OrderReply.RestaurantAccepted;
 import app.drop.messages.OrderReply.RestaurantRejected;
 import app.drop.messages.OrderReply.TicketCancelled;
@@ -56,7 +59,7 @@ class TicketService {
             }
             case StartCooking c -> tickets.lock(c.orderId())
                     .filter(t -> t.status() == Status.ACCEPTED)
-                    .ifPresent(t -> t.moveTo(Status.COOKING));
+                    .ifPresent(t -> t.startCooking(c.driverName()));
             case CancelTicket c -> {
                 tickets.lock(c.orderId()).ifPresentOrElse(
                         t -> t.moveTo(Status.CANCELLED),
@@ -64,6 +67,18 @@ class TicketService {
                 outbox.add(Topics.ORDER_REPLIES, new TicketCancelled(c.orderId()));
             }
         }
+    }
+
+    @KafkaListener(topics = Topics.DELIVERY_EVENTS)
+    public void receiveDeliveryEvent(ConsumerRecord<String, String> record) {
+        inbox.once(record, DeliveryEvent.class, event -> {
+            switch (event) {
+                case OrderPickedUp e -> tickets.lock(e.orderId())
+                        .filter(t -> t.status() == Status.READY)
+                        .ifPresent(t -> t.moveTo(Status.COLLECTED));
+                case DeliveryCompleted e -> { } // nothing left to do for the kitchen
+            }
+        });
     }
 
     @Transactional(readOnly = true)
@@ -80,7 +95,7 @@ class TicketService {
                 ticket.moveTo(Status.ACCEPTED);
                 outbox.add(Topics.ORDER_REPLIES, new RestaurantAccepted(orderId));
             }
-            case ACCEPTED, COOKING, READY -> { }
+            case ACCEPTED, COOKING, READY, COLLECTED -> { }
             default -> throw closed();
         }
     }
@@ -105,7 +120,7 @@ class TicketService {
                 ticket.moveTo(Status.READY);
                 outbox.add(Topics.RESTAURANT_EVENTS, new FoodReady(orderId));
             }
-            case READY -> { }
+            case READY, COLLECTED -> { }
             default -> throw new ApiException(HttpStatus.CONFLICT, "NOT_COOKING", "This order is not being cooked.");
         }
     }

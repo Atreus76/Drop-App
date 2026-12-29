@@ -112,7 +112,8 @@ class OrderController {
                      List<LineView> items, long foodTotal, long deliveryFee, long total,
                      String deliveryAddress, String driverNote, Instant placedAt,
                      PaymentState paymentState, String paymentMessage, CancelReason cancelReason,
-                     Instant deadline, boolean canCancel) {
+                     Instant deadline, boolean canCancel,
+                     String driverName, Instant pickedUpAt, Instant deliveredAt) {
 
         static OrderView of(Order o) {
             return new OrderView(o.id(), o.number(), o.status(), o.restaurantId(), o.restaurantName(),
@@ -120,13 +121,15 @@ class OrderController {
                             .map(l -> new LineView(l.menuItemId(), l.name(), l.unitPrice(), l.quantity(), l.total()))
                             .toList(),
                     o.foodTotal(), o.deliveryFee(), o.total(), o.deliveryAddress(), o.driverNote(), o.placedAt(),
-                    o.paymentState(), o.paymentMessage(), o.cancelReason(), o.deadline(), o.status().customerCanCancel());
+                    o.paymentState(), o.paymentMessage(), o.cancelReason(), o.deadline(), o.status().customerCanCancel(),
+                    o.driverName(), o.pickedUpAt(), o.deliveredAt());
         }
     }
 
-    record OrderSummary(UUID id, long number, OrderStatus status, String restaurantName, long total, Instant placedAt) {
+    record OrderSummary(UUID id, long number, OrderStatus status, String restaurantName, long total, Instant placedAt,
+                        Instant pickedUpAt) {
         static OrderSummary of(Order o) {
-            return new OrderSummary(o.id(), o.number(), o.status(), o.restaurantName(), o.total(), o.placedAt());
+            return new OrderSummary(o.id(), o.number(), o.status(), o.restaurantName(), o.total(), o.placedAt(), o.pickedUpAt());
         }
     }
 }

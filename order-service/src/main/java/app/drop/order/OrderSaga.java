@@ -1,10 +1,18 @@
 package app.drop.order;
 
+import app.drop.messages.DeliveryCommand.AssignDriver;
+import app.drop.messages.DeliveryCommand.ReleaseDriver;
+import app.drop.messages.DeliveryEvent;
+import app.drop.messages.DeliveryEvent.DeliveryCompleted;
+import app.drop.messages.DeliveryEvent.OrderPickedUp;
 import app.drop.messages.OrderEvent.OrderCancelled;
 import app.drop.messages.OrderEvent.OrderConfirmed;
+import app.drop.messages.OrderEvent.OrderDelivered;
 import app.drop.messages.OrderReply;
 import app.drop.messages.OrderReply.AuthorizationCancelled;
 import app.drop.messages.OrderReply.CaptureFailed;
+import app.drop.messages.OrderReply.DriverAssigned;
+import app.drop.messages.OrderReply.DriverReleased;
 import app.drop.messages.OrderReply.PaymentAuthorized;
 import app.drop.messages.OrderReply.PaymentCaptured;
 import app.drop.messages.OrderReply.PaymentDeclined;
@@ -33,7 +41,7 @@ import java.util.UUID;
 /**
  * Leads an order through its steps:
  * <pre>
- * hold the money, ask the restaurant, charge the card, start cooking
+ * hold the money, ask the restaurant, find a driver, charge the card, start cooking
  * </pre>
  * If a step fails, the steps that ran are undone, last one first.
  * <p>
@@ -106,6 +114,8 @@ class OrderSaga {
             case RestaurantRejected r -> restaurantRejected(order);
             case PaymentCaptured r -> charged(order);
             case CaptureFailed r -> chargeFailed(order, r.reason());
+            case DriverAssigned r -> driverFound(order, r);
+            case DriverReleased r -> driverReleased(order);
             case TicketCancelled r -> ticketCancelled(order);
             case AuthorizationCancelled r -> holdReleased(order);
         }
@@ -144,6 +154,20 @@ class OrderSaga {
 
     private void restaurantAccepted(Order order) {
         if (order.status() == OrderStatus.WAITING_RESTAURANT) {
+            order.moveTo(OrderStatus.FINDING_DRIVER);
+            order.answerWithin(properties.deadlines().driver());
+            outbox.add(Topics.DELIVERY_COMMANDS, new AssignDriver(order.id(), order.number(), order.restaurantName(),
+                    order.pickup(), order.deliveryAddress(), order.driverNote()));
+        }
+    }
+
+    /**
+     * A driver who accepted just after a cancel can be ignored: the ReleaseDriver that went out with the cancel
+     * frees them, whatever delivery-service was doing when it arrives.
+     */
+    private void driverFound(Order order, DriverAssigned reply) {
+        if (order.status() == OrderStatus.FINDING_DRIVER) {
+            order.driver(reply.driverId(), reply.driverName());
             order.moveTo(OrderStatus.CHARGING); // no deadline: payment-service asks until the answer is clear
             outbox.add(Topics.PAYMENT_COMMANDS, new CapturePayment(order.id()));
         }
@@ -160,7 +184,7 @@ class OrderSaga {
         if (order.status() == OrderStatus.CHARGING) {
             order.payment(PaymentState.CHARGED, null);
             order.moveTo(OrderStatus.CONFIRMED);
-            outbox.add(Topics.RESTAURANT_COMMANDS, new StartCooking(order.id()));
+            outbox.add(Topics.RESTAURANT_COMMANDS, new StartCooking(order.id(), order.driverName()));
             outbox.add(Topics.ORDER_EVENTS, new OrderConfirmed(order.id(), order.customerId()));
         }
     }
@@ -170,6 +194,23 @@ class OrderSaga {
             order.payment(PaymentState.HELD, reason);
             startUndoing(order, CancelReason.CHARGE_FAILED);
         }
+    }
+
+    // What happens on the road
+
+    @KafkaListener(topics = Topics.DELIVERY_EVENTS)
+    public void receiveDeliveryEvent(ConsumerRecord<String, String> record) {
+        inbox.once(record, DeliveryEvent.class, event -> {
+            var order = orders.lock(event.orderId()).orElseThrow(() ->
+                    new IllegalArgumentException("A delivery of an order that does not exist: " + event.orderId()));
+            switch (event) {
+                case OrderPickedUp e -> order.pickedUp(e.at());
+                case DeliveryCompleted e -> {
+                    order.delivered(e.at());
+                    outbox.add(Topics.ORDER_EVENTS, new OrderDelivered(order.id(), order.customerId()));
+                }
+            }
+        });
     }
 
     // What the clock does
@@ -183,23 +224,44 @@ class OrderSaga {
         switch (order.status()) {
             case PENDING_PAYMENT -> startUndoing(order, CancelReason.NOT_PAID_IN_TIME);
             case WAITING_RESTAURANT -> startUndoing(order, CancelReason.RESTAURANT_NO_ANSWER);
+            case FINDING_DRIVER -> startUndoing(order, CancelReason.NO_DRIVER);
             default -> throw new IllegalStateException("No deadline is expected in " + order.status());
         }
         log.info("Order {}: time is up, {}", orderId, order.cancelReason());
     }
 
-    // Undoing: ticket, then hold. Each step waits for the reply to the one before it.
+    // Undoing: driver, then ticket, then hold. Each step waits for the reply to the one before it.
 
     private void startUndoing(Order order, CancelReason reason) {
-        // A restaurant that never heard of the order, or said no to it, has no open ticket.
-        var hasTicket = order.status() != OrderStatus.PENDING_PAYMENT && reason != CancelReason.RESTAURANT_REJECTED;
+        var reached = order.status();
         order.startCancelling(reason);
-        if (hasTicket) {
-            order.undo(UndoStep.TICKET);
-            outbox.add(Topics.RESTAURANT_COMMANDS, new CancelTicket(order.id()));
-        } else {
-            undoHold(order);
+        switch (reached) {
+            // The search may still be going on, or a driver may have accepted a moment ago. One command stops both.
+            case FINDING_DRIVER, CHARGING -> {
+                order.undo(UndoStep.DRIVER);
+                outbox.add(Topics.DELIVERY_COMMANDS, new ReleaseDriver(order.id()));
+            }
+            case WAITING_RESTAURANT -> {
+                if (reason == CancelReason.RESTAURANT_REJECTED) {
+                    undoHold(order); // the ticket is closed already
+                } else {
+                    undoTicket(order);
+                }
+            }
+            default -> undoHold(order); // the restaurant never heard of it
         }
+    }
+
+    private void driverReleased(Order order) {
+        if (order.undoing() == UndoStep.DRIVER) {
+            order.driver(null, null);
+            undoTicket(order);
+        }
+    }
+
+    private void undoTicket(Order order) {
+        order.undo(UndoStep.TICKET);
+        outbox.add(Topics.RESTAURANT_COMMANDS, new CancelTicket(order.id()));
     }
 
     private void ticketCancelled(Order order) {

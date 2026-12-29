@@ -14,10 +14,12 @@ import java.util.concurrent.Semaphore;
 @Component
 class PaymentWorker {
 
+    private static final int MAX = 16;
+
     private final PaymentService payments;
     private final CardProvider provider;
-    private final ExecutorService threads = Executors.newVirtualThreadPerTaskExecutor();
-    private final Semaphore free = new Semaphore(16);
+    private final ExecutorService threads = Executors.newFixedThreadPool(MAX);
+    private final Semaphore free = new Semaphore(MAX);
 
     PaymentWorker(PaymentService payments, CardProvider provider) {
         this.payments = payments;

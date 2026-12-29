@@ -8,11 +8,13 @@ transaction: lock the row, check that the event fits the current step, change th
 | `PENDING_PAYMENT` | customer pays | same | `AuthorizePayment` |
 | `PENDING_PAYMENT` | `PaymentDeclined` | same, another card is possible | |
 | `PENDING_PAYMENT` | `PaymentAuthorized` | `WAITING_RESTAURANT` | `RequestAcceptance` |
-| `WAITING_RESTAURANT` | `RestaurantAccepted` | `CHARGING` | `CapturePayment` |
+| `WAITING_RESTAURANT` | `RestaurantAccepted` | `FINDING_DRIVER` | `AssignDriver` |
+| `FINDING_DRIVER` | `DriverAssigned` | `CHARGING` | `CapturePayment` |
 | `CHARGING` | `PaymentCaptured` | `CONFIRMED` | `StartCooking` |
 | before `CHARGING` | cancel, "no", or time is up | `CANCELLING` | undo |
 | `CHARGING` | `CaptureFailed` | `CANCELLING` | undo |
-| `CANCELLING` | `TicketCancelled`, then `AuthorizationCancelled` | `CANCELLED` | |
+| `CONFIRMED` | `DeliveryCompleted` | `DELIVERED` | |
+| `CANCELLING` | `DriverReleased`, then `TicketCancelled`, then `AuthorizationCancelled` | `CANCELLED` | |
 
 **Added to the plan:** the status `CHARGING`. Between asking for the charge and hearing the result, the money may or may not have
 moved. Without a status of its own, a customer could cancel in that gap and still be charged.

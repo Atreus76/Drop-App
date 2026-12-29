@@ -3,6 +3,8 @@ INSERT INTO restaurant (id, owner_id, name, description) VALUES
     ('11111111-1111-1111-1111-111111111111', '00000000-0000-0000-0000-000000000011', 'Bếp Cô Hạnh', 'Northern Vietnamese home cooking.'),
     ('22222222-2222-2222-2222-222222222222', '00000000-0000-0000-0000-000000000012', 'Bánh Mì Sơn', 'Bánh mì, baked on the hour.')
 ON CONFLICT DO NOTHING;
+UPDATE restaurant SET lat = 21.0245, lng = 105.8570 WHERE id = '11111111-1111-1111-1111-111111111111';
+UPDATE restaurant SET lat = 21.0362, lng = 105.8480 WHERE id = '22222222-2222-2222-2222-222222222222';
 
 INSERT INTO menu_item (id, restaurant_id, name, description, price, available, created_at) VALUES
     ('11111111-0000-0000-0000-000000000001', '11111111-1111-1111-1111-111111111111', 'Phở bò tái', 'Beef noodle soup with rare slices', 65000, true, '2026-01-01 00:00:01Z'),

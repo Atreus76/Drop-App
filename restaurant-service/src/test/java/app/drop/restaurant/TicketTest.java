@@ -1,5 +1,6 @@
 package app.drop.restaurant;
 
+import app.drop.messages.DeliveryEvent.OrderPickedUp;
 import app.drop.messages.Message;
 import app.drop.messages.OrderReply.RestaurantAccepted;
 import app.drop.messages.OrderReply.RestaurantRejected;
@@ -62,11 +63,15 @@ class TicketTest {
         answer("accept").andExpect(status().isNoContent());
         answer("reject").andExpect(status().isConflict());
         answer("ready").andExpect(status().isConflict()); // not charged yet
-        command(new StartCooking(order));
+        command(new StartCooking(order, "Quân"));
         answer("ready").andExpect(status().isNoContent());
         expectSent(new RestaurantAccepted(order), new FoodReady(order));
         expectOnBoard("READY");
-        command(new CancelTicket(order)); // leave the board clean for the other tests
+        http.perform(get(TICKETS).with(owner(11)))
+                .andExpect(jsonPath("$[?(@.orderId=='" + order + "')].driverName").value(contains("Quân")));
+        tickets.receiveDeliveryEvent(sent.record(new OrderPickedUp(order, Instant.now()), UUID.randomUUID()));
+        http.perform(get(TICKETS).with(owner(11))).andExpect(jsonPath("$[?(@.orderId=='" + order + "')]").value(empty()));
+        answer("ready").andExpect(status().isNoContent()); // repeated late: still fine
     }
 
     @Test

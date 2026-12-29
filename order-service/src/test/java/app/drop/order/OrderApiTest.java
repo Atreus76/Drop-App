@@ -76,7 +76,8 @@ class OrderApiTest {
             }
             var status = exchange.getRequestURI().getPath().equals("/api/restaurants/" + RESTAURANT + "/menu") ? answer : 404;
             var body = """
-                    {"restaurant": {"id": "%s", "name": "Bếp Cô Hạnh", "description": ""}, "items": [
+                    {"restaurant": {"id": "%s", "name": "Bếp Cô Hạnh", "description": "",
+                      "location": {"lat": 21.0245, "lng": 105.857}}, "items": [
                       {"id": "%s", "name": "Phở bò tái", "description": "", "price": %d, "available": true},
                       {"id": "%s", "name": "Trà đá", "description": "", "price": 5000, "available": false}]}
                     """.formatted(RESTAURANT, PHO, phoPrice, TEA).getBytes(UTF_8);

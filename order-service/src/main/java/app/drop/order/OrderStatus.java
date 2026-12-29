@@ -26,7 +26,7 @@ enum OrderStatus {
     Set<OrderStatus> next() {
         return switch (this) {
             case PENDING_PAYMENT -> Set.of(WAITING_RESTAURANT, CANCELLING);
-            case WAITING_RESTAURANT -> Set.of(CHARGING, CANCELLING); // from phase 3 on: FINDING_DRIVER
+            case WAITING_RESTAURANT -> Set.of(FINDING_DRIVER, CANCELLING);
             case FINDING_DRIVER -> Set.of(CHARGING, CANCELLING);
             case CHARGING -> Set.of(CONFIRMED, CANCELLING);
             case CONFIRMED -> Set.of(DELIVERED);
