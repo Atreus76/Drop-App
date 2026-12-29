@@ -1,0 +1,46 @@
+server:
+  port: ${SERVER_PORT:8080}
+  shutdown: graceful
+spring:
+  application.name: payment-service
+  threads.virtual.enabled: true
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5433/payment}
+    username: ${DB_USER:payment}
+    password: ${DB_PASSWORD:payment}
+    hikari.maximum-pool-size: 10
+  jpa:
+    open-in-view: false
+    hibernate.ddl-auto: validate
+  jackson:
+    # 1.5 portions or 0.5 đồng is a mistake to report, not a number to round.
+    deserialization.accept-float-as-int: false
+  kafka:
+    bootstrap-servers: ${KAFKA_SERVERS:localhost:9094}
+    producer:
+      acks: all
+      # Give up on one try early; the outbox tries again.
+      properties: { delivery.timeout.ms: 8000, request.timeout.ms: 3000, max.block.ms: 5000, linger.ms: 0 }
+    consumer:
+      group-id: payment-service
+      auto-offset-reset: earliest
+    listener.concurrency: 3
+  security.oauth2.resourceserver.jwt:
+    issuer-uri: ${JWT_ISSUER:http://localhost:8180/realms/drop}
+    jwk-set-uri: ${JWT_JWK_SET_URI:http://localhost:8180/realms/drop/protocol/openid-connect/certs}
+    audiences: drop-api
+    # Keycloak writes the roles to a flat "roles" claim; see infra/keycloak/drop-realm.json.
+    authorities-claim-name: roles
+    authority-prefix: ROLE_
+management:
+  endpoint.health.probes.enabled: true
+  endpoints.web.exposure.include: health
+drop:
+  # The wait before asking the provider again. It doubles each time.
+  payment.retry-delay: ${PAYMENT_RETRY_DELAY:1s}
+  # Without a key, a simulated card provider is used. It knows a few of Stripe's test cards.
+  stripe:
+    secret-key: ${STRIPE_SECRET_KEY:}
+    api-base: ${STRIPE_API_BASE:https://api.stripe.com}
+    connect-timeout: 2s
+    read-timeout: ${STRIPE_READ_TIMEOUT:10s}
