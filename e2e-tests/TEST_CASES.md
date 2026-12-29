@@ -128,6 +128,19 @@ Deadlines are configuration; the tests run with a few seconds instead of 5 minut
 | P2-21 | A message that can never be processed | A few tries, then the dead-letter topic; later orders still go through | Plan | auto |
 | P2-22 | The same order request is sent twice with one idempotency key | One order, one hold; both answers show the same order | Tester | auto |
 | P2-23 | Owner answers a ticket of another restaurant | 403 or 404; order unchanged | Tester | auto |
+| P2-24 | Stripe charges, answers 500, and repeats that 500 for the same key ([documented](https://docs.stripe.com/api/idempotent_requests)) | The payment itself is looked up; order CONFIRMED, one charge | Tester | auto |
+| P2-25 | The hold works and the bank refuses the charge | Order CANCELLED, hold released, no cooking | Tester | auto |
+| P2-26 | A stray CancelAuthorization arrives after the charge | Nothing changes | Tester | auto |
+| P2-27 | "Pay" is sent 6 times at once | One hold | Tester | auto |
+| P2-28 | PostgreSQL restarts in the middle of an order | The order goes on | Tester | auto |
+| P2-29 | Stripe answers 429 (too busy) | Asked again; one charge | Tester | auto |
+| P2-30 | Stripe releases the hold, but the answer is lost or a repeated 500 | Order CANCELLED, one release | Tester | auto |
+| W2-01 | In the browser: the customer watches while the restaurant accepts and cooks | The page follows by itself | Plan | auto |
+| W2-02 | In the browser: a wrong number, a declined card, a good card, then cancel | Each is explained; nothing charged | Plan | auto |
+| W2-03 | In the browser: the restaurant rejects | The customer is told that nothing was charged | Plan | auto |
+| W2-04 | The restaurant accepts an order that was just cancelled, on a bad connection | The restaurant is told; no script error | Tester | auto |
+| W2-05 | The order board on a phone | No sideways scrolling | Tester | auto |
+| W2-06 | A slow press on a button of the board | Counts, although the board refreshes | Tester | auto |
 
 After every case, one check covers all orders of the test run: charged exactly once if and only if the order is
 CONFIRMED or DELIVERED, and no hold is left open on a CANCELLED order.
