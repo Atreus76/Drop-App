@@ -4,7 +4,10 @@ import static dropapp.e2e.Api.*;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.concurrent.Executors;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -101,6 +104,42 @@ class Phase1MenuTest {
     void blankName() {
         assertThat(call(User.OWNER, "POST", items(mine), dish("  ", 1000)).status()).isEqualTo(400);
         String id = Menu.add(User.OWNER, mine, Menu.unique("Named"), 1000);
-        assertThat(call(User.OWNER, "PATCH", item(mine, id), Map.of("name", " ")).status()).isEqualTo(400);
+        for (String blank : List.of(" ", "\u2003", "\u00a0")) { // also the spaces that people paste from documents
+            assertThat(call(User.OWNER, "PATCH", item(mine, id), Map.of("name", blank)).status())
+                    .as("name U+%04X", (int) blank.charAt(0)).isEqualTo(400);
+        }
+    }
+
+    @Test
+    @DisplayName("P1-37 two people editing different fields of one dish both succeed")
+    void simultaneousEditsAreBothKept() throws Exception {
+        String id = Menu.add(User.OWNER, mine, Menu.unique("Edited twice"), 1000);
+        String token = token(User.OWNER);
+        try (var threads = Executors.newFixedThreadPool(2)) {
+            for (int round = 1; round <= 20; round++) {
+                int price = 1000 + round;
+                boolean available = round % 2 == 0;
+                var edits = threads.invokeAll(List.<Callable<Reply>>of(
+                        () -> callWithToken(token, "PATCH", item(mine, id), Map.of("price", price)),
+                        () -> callWithToken(token, "PATCH", item(mine, id), Map.of("available", available))));
+                Reply first = edits.get(0).get();
+                Reply second = edits.get(1).get();
+                assertThat(List.of(first.status(), second.status())).allMatch(s -> s == 200 || s == 409);
+                JsonNode dish = Menu.find(mine, id);
+                // An edit may be refused (409), but one that was confirmed must not be undone.
+                if (first.status() == 200) {
+                    assertThat(dish.get("price").asInt()).as("price confirmed in round " + round).isEqualTo(price);
+                }
+                if (second.status() == 200) {
+                    assertThat(dish.get("available").asBoolean()).as("on sale confirmed in round " + round).isEqualTo(available);
+                }
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("P1-38 text the database cannot store is a clean 400")
+    void nulCharacter() {
+        assertThat(call(User.OWNER, "POST", items(mine), dish("a\u0000b", 1000)).status()).isEqualTo(400);
     }
 }

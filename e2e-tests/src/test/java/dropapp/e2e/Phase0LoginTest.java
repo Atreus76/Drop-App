@@ -73,6 +73,7 @@ class Phase0LoginTest {
 
     private static String promote(String payload) throws Exception {
         ObjectNode claims = (ObjectNode) JSON.readTree(Base64.getUrlDecoder().decode(payload));
+        claims.putArray("roles").add("ADMIN");
         claims.putObject("realm_access").putArray("roles").add("ADMIN");
         return base64(claims.toString());
     }

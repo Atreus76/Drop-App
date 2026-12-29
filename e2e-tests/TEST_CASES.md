@@ -70,6 +70,8 @@ Done when: *a customer places an order, and later menu changes do not alter it.*
 | P1-34 | restaurant-service is down | Existing orders are still readable | Plan | auto |
 | P1-35 | Very large quantity | 400; the total never overflows into a wrong amount | Tester | auto |
 | P1-36 | Price changes between the basket and the order | 409, no order created, so the customer never pays a total they did not see | Tester | auto |
+| P1-37 | Two people edit different fields of one dish at the same moment | A confirmed edit is never undone (a 409 for one of them is fine) | Tester | auto |
+| P1-38 | Text with a NUL character in a dish or an address | 400, not 500 | Tester | auto |
 
 ## Later phases
 
