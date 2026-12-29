@@ -1,0 +1,12 @@
+package app.drop.order;
+
+import org.springframework.boot.context.properties.ConfigurationProperties;
+
+import java.time.Duration;
+
+@ConfigurationProperties("drop")
+record DropProperties(long deliveryFee, RestaurantService restaurantService) {
+
+    record RestaurantService(String url, Duration connectTimeout, Duration readTimeout) {
+    }
+}
