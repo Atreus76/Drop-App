@@ -20,6 +20,10 @@ free is still decided by one SQL statement in delivery-service. A wrong or old a
 **When it is down:** delivery-service gives up after a second at most, stops asking for a while (circuit breaker), and searches again
 until the order's deadline. Drivers who have a job don't need it, so their deliveries go on. The customer still sees the status.
 
+**Finding Redis again.** The Redis client remembered the address of Redis for 10 minutes and waited up to 30 seconds between tries. After
+a restart of all containers, Redis had a new address and tracking was gone until someone restarted it. The tester found this. Now the
+client asks Java for the address, which remembers it for one second, and tries once a second (`RedisConfig`).
+
 **Rejected:**
 - *Asking order-service on every connection who may follow.* One more service that must be up while a customer watches.
 - *One Pub/Sub channel per order.* Less traffic between the copies, but subscriptions to manage. Worth it with thousands of deliveries.
