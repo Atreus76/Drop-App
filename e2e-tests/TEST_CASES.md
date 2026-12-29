@@ -1,0 +1,137 @@
+# Test cases: phase 0 and phase 1
+
+These tests treat the platform as a black box. They call the gateway of the running
+Docker Compose stack, as a real client would, and never a service directly (except to
+prove that this is not possible).
+
+"Source" says why a case exists:
+
+- **Plan**: written in the architecture and plan, or shown on a screen.
+- **Tester**: a gap the tester filled in. If the product should behave differently, change the case.
+
+"How" is `auto` (runs in this module) or `check` (done by hand at each handover).
+
+## Phase 0: Foundation
+
+Done when: *you log in and reach the service through the gateway.*
+
+| ID | Case | Expected | Source | How |
+|---|---|---|---|---|
+| P0-01 | Log in as each role, call `/api/me` through the gateway | 200, with that person's username and role | Plan | auto |
+| P0-02 | Call `/api/me` with no token | 401 | Plan | auto |
+| P0-03 | Call `/api/me` with a random string as token | 401 | Tester | auto |
+| P0-04 | Change the role inside a valid token, keep the signature | 401 | Tester | auto |
+| P0-05 | Send an unsigned token (`alg: none`) | 401 | Tester | auto |
+| P0-06 | Log in with a wrong password | No token | Plan | auto |
+| P0-07 | Call an unknown path with a valid token | 404, no stack trace in the body | Tester | auto |
+| P0-08 | Roles CUSTOMER, RESTAURANT, DRIVER and ADMIN exist in Keycloak | Each test user carries exactly its own role | Plan | auto |
+| P0-09 | One database and one login per service | A service's login cannot connect to another service's database | Plan | check |
+| P0-10 | Start from an empty machine: `docker compose up` with no volumes | Every container is healthy, no manual Keycloak steps | Plan | check |
+| P0-11 | Restart the stack | Users and data are still there | Tester | check |
+| P0-12 | The build runs a Testcontainers test on every push | The workflow exists and `mvn verify` passes on a clean clone | Plan | check |
+| P0-13 | Call a service without going through the gateway, with no token | Not reachable, or 401 | Tester | check |
+| P0-14 | No real secrets are committed | Only local development passwords | Tester | check |
+
+## Phase 1: Menu and order
+
+Done when: *a customer places an order, and later menu changes do not alter it.*
+
+### Menu
+
+| ID | Case | Expected | Source | How |
+|---|---|---|---|---|
+| P1-01 | Anyone, logged in or not, reads the restaurants and a menu | Name, description, price and availability of each dish | Plan | auto |
+| P1-02 | Owner adds a dish | Customers see it on the menu | Plan | auto |
+| P1-03 | Owner changes a price | Customers see the new price | Plan | auto |
+| P1-04 | Owner takes a dish off sale | Customers cannot order it | Plan | auto |
+| P1-05 | Customer, driver, or nobody edits a menu | 403, 403, 401; menu unchanged | Plan | auto |
+| P1-06 | Owner edits another owner's menu | 403 or 404; menu unchanged | Plan | auto |
+| P1-07 | Dish with a negative price, a fraction of a đồng, or a blank name | 400; menu unchanged | Tester | auto |
+| P1-08 | Vietnamese names (`Phở bò tái`) | Come back exactly as sent | Plan | auto |
+
+### Order
+
+| ID | Case | Expected | Source | How |
+|---|---|---|---|---|
+| P1-20 | Order 2 × 65,000 and 1 × 45,000 | Food 175,000, delivery 15,000, total 190,000 | Plan | auto |
+| P1-21 | **Price of an ordered dish changes** | The old order keeps its price and total | Plan | auto |
+| P1-22 | **Ordered dish is renamed** | The old order keeps its name | Plan | auto |
+| P1-23 | **Ordered dish is deleted** | The old order is still readable and complete | Plan | auto |
+| P1-24 | A new order after the price change | Uses the new price | Plan | auto |
+| P1-25 | Request carries its own prices and total | Ignored or 400; the menu price is always used | Tester | auto |
+| P1-26 | Customer opens another customer's order | 403 or 404, and it is not in their list | Tester | auto |
+| P1-27 | Empty order; quantity 0 or -1 | 400, no order created | Tester | auto |
+| P1-28 | Unknown dish, dish off sale, dish of another restaurant | 4xx, no order created | Tester | auto |
+| P1-29 | Unknown restaurant | 4xx, no order created | Tester | auto |
+| P1-30 | No delivery address | 400 | Plan | auto |
+| P1-31 | Restaurant, driver, or nobody places an order | 403, 403, 401 | Plan | auto |
+| P1-32 | Order id that does not exist, or is not a valid id | 404; 400 or 404, never 500 | Tester | auto |
+| P1-33 | restaurant-service is down | Clear 503 in under 10 seconds, no order saved; works again after it returns | Plan | auto |
+| P1-34 | restaurant-service is down | Existing orders are still readable | Plan | auto |
+| P1-35 | Very large quantity | 400; the total never overflows into a wrong amount | Tester | auto |
+| P1-36 | Price changes between the basket and the order | 409, no order created, so the customer never pays a total they did not see | Tester | auto |
+| P1-37 | Two people edit different fields of one dish at the same moment | A confirmed edit is never undone (a 409 for one of them is fine) | Tester | auto |
+| P1-38 | Text with a NUL character in a dish or an address | 400, not 500 | Tester | auto |
+### Repeated orders
+
+| ID | Case | Expected | Source | How |
+|---|---|---|---|---|
+| P1-39 | The same order is sent 8 times at once with one idempotency key | One order; everyone gets that order | Tester | auto |
+| P1-40 | The same key is sent with a different order | 409 or 422, so nobody believes that the change was accepted | Tester | auto |
+
+### Web pages
+
+These run in a real browser: `web/web.test.cjs`.
+
+| ID | Case | Expected | Source | How |
+|---|---|---|---|---|
+| W1-01 | Order from menu to confirmation, logging in on the way | Basket survives the login; the order page is right, also after the dish changes | Plan | auto |
+| W1-02 | The price changes during checkout | Nothing is ordered; the customer is told and sees the new total | Tester | auto |
+| W1-03 | Double click on "Place order" | One order | Tester | auto |
+| W1-04 | The answer gets lost; the customer corrects the address and tries again | One order, and the customer knows which address it goes to | Tester | auto |
+| W1-05 | Choosing a dish from a second restaurant | The first basket is not emptied without a word | Tester | auto |
+| W1-06 | Owner changes prices and availability, adds a dish, types wrong prices | Correct changes are saved, wrong ones explained | Plan | auto |
+| W1-07 | A dish name contains HTML | Shown as text | Tester | auto |
+| W1-08 | Log out, then log in again | The password is asked again | Tester | auto |
+| W1-09 | Every page on a phone (375 wide) | No sideways scrolling | Tester | auto |
+
+## Phase 2: First saga
+
+Done when: *the restaurant, Stripe, duplicate-message and crash tests pass.*
+
+There are no drivers yet, so the card is charged as soon as the restaurant accepts.
+Deadlines are configuration; the tests run with a few seconds instead of 5 minutes.
+"Fake Stripe" is a small server that remembers holds, charges and idempotency keys, and can be told to misbehave.
+
+| ID | Case | Expected | Source | How |
+|---|---|---|---|---|
+| P2-01 | Order, card hold, restaurant accepts | Order CONFIRMED, one charge of exactly the order total, one StartCooking | Plan | auto |
+| P2-02 | **Restaurant never answers** | After the deadline: hold released, order CANCELLED, nothing charged | Plan | auto |
+| P2-03 | Restaurant rejects | Hold released, order CANCELLED, nothing charged | Plan | auto |
+| P2-04 | Card is declined | Order CANCELLED; the restaurant is never asked | Plan | auto |
+| P2-05 | **Stripe times out while charging**, but did charge | Asked again with the same idempotency key; exactly one charge, order CONFIRMED | Plan | auto |
+| P2-06 | Stripe times out while charging, and did not charge | Asked again; exactly one charge, order CONFIRMED | Plan | auto |
+| P2-07 | Stripe times out while placing the hold | Exactly one hold | Tester | auto |
+| P2-08 | **Kafka delivers `CapturePayment` twice** (same message ID) | One charge | Plan | auto |
+| P2-09 | Every other command and reply is delivered twice | Same final state, no second hold, ticket or charge | Plan | auto |
+| P2-10 | **order-service is killed** at each step of the saga, then restarted | Continues from the saved step to the same end; one charge | Plan | auto |
+| P2-11 | order-service is down when the deadline passes | The order is cancelled after the restart | Plan | auto |
+| P2-12 | payment-service is killed between the Stripe call and its reply | One charge, order CONFIRMED | Tester | auto |
+| P2-13 | **restaurant-service is down after the charge** | Order stays CONFIRMED; StartCooking arrives when it returns | Plan | auto |
+| P2-14 | Kafka is down when an order is placed | Order accepted, saga runs when Kafka returns (outbox) | Plan | auto |
+| P2-15 | Customer cancels before the charge | Hold released, ticket cancelled, order CANCELLED | Plan | auto |
+| P2-16 | Customer cancels after the charge | Refused; order unchanged | Plan | auto |
+| P2-17 | Customer cancels at the moment the restaurant accepts, many rounds | Either CONFIRMED and charged, or CANCELLED and not charged. Never a mix | Tester | auto |
+| P2-18 | A card hold succeeds after the order was cancelled | The late hold is released | Plan | auto |
+| P2-19 | Restaurant accepts after the deadline | Refused or ignored; the order stays CANCELLED, nothing charged | Plan | auto |
+| P2-20 | An undo command arrives twice, or with nothing to undo | No error, same state | Plan | auto |
+| P2-21 | A message that can never be processed | A few tries, then the dead-letter topic; later orders still go through | Plan | auto |
+| P2-22 | The same order request is sent twice with one idempotency key | One order, one hold; both answers show the same order | Tester | auto |
+| P2-23 | Owner answers a ticket of another restaurant | 403 or 404; order unchanged | Tester | auto |
+
+After every case, one check covers all orders of the test run: charged exactly once if and only if the order is
+CONFIRMED or DELIVERED, and no hold is left open on a CANCELLED order.
+
+## Later phases
+
+The driver rows of the plan's "Failure tests" table follow with phase 3.
