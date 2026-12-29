@@ -38,7 +38,7 @@ class Api {
     }
 
     Reply call(UUID driver, String method, String path, Object body) throws IOException, InterruptedException {
-        var request = HttpRequest.newBuilder(URI.create(gateway + "/api/driver" + path)).timeout(TIMEOUT)
+        var request = HttpRequest.newBuilder(URI.create(gateway + "/api" + path)).timeout(TIMEOUT)
                 .header("Authorization", "Bearer " + token())
                 .header("X-Driver-Id", driver.toString())
                 .header("Content-Type", "application/json")

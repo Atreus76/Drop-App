@@ -40,6 +40,20 @@ services:
       timeout: 3s
       retries: 30
 
+  redis:
+    image: redis:8-alpine
+    restart: unless-stopped
+    mem_limit: 128m
+    # Keeps a log on disk, so a restart does not forget which driver brings which order.
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
   kafka:
     image: apache/kafka:4.1.1
     restart: unless-stopped
@@ -151,8 +165,25 @@ services:
       DB_PASSWORD: ${DELIVERY_DB_PASSWORD:-delivery}
       KAFKA_SERVERS: kafka:9092
       OFFER_TIME: ${OFFER_TIME:-30s}
-      DRIVER_SILENCE: ${DRIVER_SILENCE:-30s}
+      TRACKING_SERVICE_URL: http://tracking-service:8080
     depends_on: *stores
+
+  # Two copies on purpose. Docker's name lookup returns them in a changing sequence.
+  tracking-service:
+    <<: *service
+    build: { context: ., args: { SERVICE: tracking-service } }
+    deploy: { replicas: 2 }
+    environment:
+      <<: *jwt
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      KAFKA_SERVERS: kafka:9092
+      DRIVER_SILENCE: ${DRIVER_SILENCE:-30s}
+    ports:
+      - "127.0.0.1:8091-8092:8080" # only for tests that need one certain copy
+    depends_on:
+      redis: { condition: service_healthy }
+      kafka: { condition: service_healthy }
 
   # Fake drivers. They use the same API as a real one.
   driver-simulator:
@@ -169,6 +200,7 @@ services:
       gateway: { condition: service_healthy }
       keycloak: { condition: service_healthy }
       delivery-service: { condition: service_healthy }
+      tracking-service: { condition: service_healthy }
 
   gateway:
     <<: *service
@@ -179,9 +211,12 @@ services:
       ORDER_SERVICE_URL: http://order-service:8080
       PAYMENT_SERVICE_URL: http://payment-service:8080
       DELIVERY_SERVICE_URL: http://delivery-service:8080
+      TRACKING_SERVICE_URL: http://tracking-service:8080
+      TRACKING_SERVICE_WS_URL: ws://tracking-service:8080
     ports:
       - "127.0.0.1:8080:8080"
 
 volumes:
+  redis-data:
   postgres-data:
   kafka-data:

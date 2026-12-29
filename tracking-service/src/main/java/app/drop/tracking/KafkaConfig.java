@@ -1,0 +1,73 @@
+package app.drop.tracking;
+
+import app.drop.messages.Topics;
+import org.apache.kafka.clients.admin.NewTopic;
+import org.apache.kafka.common.TopicPartition;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.dao.TransientDataAccessException;
+import org.springframework.data.redis.RedisConnectionFailureException;
+import org.springframework.data.redis.RedisSystemException;
+import org.springframework.kafka.config.TopicBuilder;
+import org.springframework.kafka.core.KafkaAdmin.NewTopics;
+import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.kafka.listener.DeadLetterPublishingRecoverer;
+import org.springframework.kafka.listener.DefaultErrorHandler;
+import org.springframework.scheduling.annotation.EnableScheduling;
+import org.springframework.util.backoff.ExponentialBackOff;
+import org.springframework.util.backoff.FixedBackOff;
+import tools.jackson.core.JacksonException;
+
+import java.util.stream.Stream;
+
+@Configuration
+@EnableScheduling
+class KafkaConfig {
+
+    private static final Logger log = LoggerFactory.getLogger(KafkaConfig.class);
+    private static final int PARTITIONS = 3;
+
+    /** The topics this service reads or writes. Creating one that exists does nothing. */
+    @Bean
+    NewTopics topics() {
+        return new NewTopics(Stream.of(Topics.ORDER_EVENTS)
+                .flatMap(topic -> Stream.of(topic, deadLetters(topic)))
+                .map(topic -> TopicBuilder.name(topic).partitions(PARTITIONS).build())
+                .toArray(NewTopic[]::new));
+    }
+
+    private static String deadLetters(String topic) {
+        return topic + ".dead";
+    }
+
+    /** Tries a failed message again after 1, 2, 4 and 8 seconds, then puts it aside so that the others can go on. */
+    @Bean
+    DefaultErrorHandler errorHandler(KafkaTemplate<String, String> kafka) {
+        var putAside = new DeadLetterPublishingRecoverer(kafka,
+                (record, e) -> new TopicPartition(deadLetters(record.topic()), record.partition()));
+        var tries = new ExponentialBackOff(1_000, 2);
+        tries.setMaxAttempts(4);
+        var handler = new DefaultErrorHandler((record, e) -> {
+            log.error("ALERT: message put aside in {}, key {}", deadLetters(record.topic()), record.key(), e);
+            putAside.accept(record, e);
+        }, tries);
+        // A message that cannot be read now cannot be read later.
+        handler.addNotRetryableExceptions(IllegalArgumentException.class, JacksonException.class);
+        // The message is fine when Redis is away: wait for as long as it takes.
+        handler.setBackOffFunction((record, e) ->
+                isRedisAway(e) ? new FixedBackOff(2_000, FixedBackOff.UNLIMITED_ATTEMPTS) : null);
+        return handler;
+    }
+
+    private static boolean isRedisAway(Throwable e) {
+        for (var cause = e; cause != null; cause = cause.getCause()) {
+            if (cause instanceof RedisConnectionFailureException || cause instanceof RedisSystemException
+                    || cause instanceof TransientDataAccessException) {
+                return true;
+            }
+        }
+        return false;
+    }
+}

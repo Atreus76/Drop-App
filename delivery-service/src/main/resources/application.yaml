@@ -42,5 +42,16 @@ management:
 drop:
   # How long a driver may think about an offer.
   offer-time: ${OFFER_TIME:30s}
-  # A driver who is silent for this long gets no new offers.
-  driver-silence: ${DRIVER_SILENCE:30s}
+  tracking-service:
+    url: ${TRACKING_SERVICE_URL:http://localhost:8091}
+    connect-timeout: 500ms
+    read-timeout: 1s
+resilience4j:
+  circuitbreaker.instances.tracking-service:
+    sliding-window-size: 10
+    minimum-number-of-calls: 5
+    failure-rate-threshold: 50
+    wait-duration-in-open-state: 3s
+    permitted-number-of-calls-in-half-open-state: 2
+  # The HTTP client's own timeouts apply; this one only has to be longer.
+  timelimiter.instances.tracking-service.timeout-duration: 2s

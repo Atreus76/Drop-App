@@ -2,14 +2,13 @@ package app.drop.delivery;
 
 import app.drop.messages.Location;
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.DecimalMax;
-import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -53,7 +52,7 @@ class DriverController {
 
     @PutMapping("/online")
     DriverView online(@ModelAttribute("driverId") UUID id, @Valid @RequestBody Online request) {
-        drivers.online(id, request.name().strip(), request.location().toLocation());
+        drivers.online(id, request.name().strip());
         return view(drivers.find(id).orElseThrow());
     }
 
@@ -65,11 +64,10 @@ class DriverController {
         }
     }
 
-    /** Also the sign of life, and the way to hear about a job: one call every 3 seconds does all three. */
-    @PutMapping("/location")
-    DriverView location(@ModelAttribute("driverId") UUID id, @Valid @RequestBody Point point) {
-        return view(drivers.move(id, point.toLocation()).orElseThrow(() ->
-                new ApiException(HttpStatus.CONFLICT, "NOT_ONLINE", "Go online first.")));
+    /** How a driver hears about a job: ask every 3 seconds. The position goes to tracking-service. */
+    @GetMapping
+    DriverView me(@ModelAttribute("driverId") UUID id) {
+        return drivers.find(id).map(this::view).orElse(new DriverView(Drivers.Status.OFFLINE, null));
     }
 
     @PostMapping("/job/{orderId}/accept")
@@ -102,16 +100,8 @@ class DriverController {
         return new DriverView(driver.status(), job);
     }
 
-    record Point(@NotNull @DecimalMin("-90") @DecimalMax("90") Double lat,
-                 @NotNull @DecimalMin("-180") @DecimalMax("180") Double lng) {
-        Location toLocation() {
-            return new Location(lat, lng);
-        }
-    }
-
     record Online(@NotNull @Size(max = 120) @Pattern(regexp = "[^\\p{Cntrl}\\p{Cs}]*[^\\s\\p{Z}\\p{Cntrl}\\p{Cs}][^\\p{Cntrl}\\p{Cs}]*",
-                          message = "must have a visible character") String name,
-                  @NotNull @Valid Point location) {
+                          message = "must have a visible character") String name) {
     }
 
     record DriverView(Drivers.Status status, Job job) {

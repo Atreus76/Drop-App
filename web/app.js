@@ -2,6 +2,8 @@ import { finishLogin, isLoggedIn, login, logout } from './auth.js';
 import { basket } from './basket.js';
 import { driverPage } from './driver.js';
 import { api, h, money, say } from './lib.js';
+import { follow } from './live.js';
+import { liveMap } from './map.js';
 
 const app = document.getElementById('app');
 let me = null;
@@ -27,9 +29,12 @@ function every(seconds, work) {
   clearInterval(refresh);
   refresh = setInterval(work, seconds * 1000);
 }
+let leave = null; // what the page wants to clean up
 
 async function show() {
   clearInterval(refresh);
+  leave?.();
+  leave = null;
   const hash = location.hash || '#/';
   const [, page, match] = routes.map(([pattern, p]) => [pattern, p, hash.match(pattern)]).find((r) => r[2]) ?? [null, home, []];
   document.body.className = page === menuEditor || page === board ? 'kitchen' : '';
@@ -252,6 +257,9 @@ async function orderPage(id) {
   }
   const panel = h('div', { class: 'panel stack', 'aria-live': 'polite' });
   const payment = h('div', { class: 'stack' });
+  const beside = h('div', { class: 'beside' }); // the map, while there is something to see on it
+  let map = null;
+  let live = null;
   let shown = '';
   let busy = false;
 
@@ -289,18 +297,43 @@ async function orderPage(id) {
         if (paymentMethod && !busy) act('payment', { paymentMethod });
       } }, `Hold ${money(o.total)}`));
     } else payment.replaceChildren();
+    drawMap(o);
     if (['DELIVERED', 'CANCELLED'].includes(o.status)) clearInterval(refresh);
   }
 
+  function drawMap(o) {
+    if (['PENDING_PAYMENT', 'CANCELLING', 'CANCELLED'].includes(o.status)) {
+      beside.replaceChildren();
+      map = null;
+      return;
+    }
+    if (!map) {
+      map = liveMap(o);
+      beside.replaceChildren(map.element);
+    }
+    if (o.status === 'CONFIRMED' && !live && !gone()) {
+      live = follow(id, (position) => map?.move(position), (connected) =>
+        map?.say(connected ? '' : 'We lost sight of your driver. Trying again. Your order is not affected.'));
+      leave = () => live.stop();
+    }
+    if (o.status === 'DELIVERED') {
+      live?.stop();
+      map.move(null);
+      map.say('');
+    }
+    map.update(o);
+  }
+
+  const gone = () => location.hash !== `#/orders/${id}`;
   draw(await api('GET', `/orders/${id}`));
-  if (location.hash === `#/orders/${id}`) {
+  if (!gone()) {
     every(2, async () => {
       if (busy) return;
       const o = await api('GET', `/orders/${id}`).catch(() => null);
-      if (o && !busy && location.hash === `#/orders/${id}`) draw(o);
+      if (o && !busy && !gone()) draw(o);
     });
   }
-  return [header(), h('main', { class: 'narrow stack' }, panel, payment)];
+  return [header(), h('main', { class: 'wide order' }, h('div', { class: 'stack' }, panel, payment), beside)];
 }
 
 const COLUMNS = [

@@ -6,6 +6,7 @@ import app.drop.messages.DeliveryCommand.AssignDriver;
 import app.drop.messages.DeliveryCommand.ReleaseDriver;
 import app.drop.messages.DeliveryEvent.DeliveryCompleted;
 import app.drop.messages.DeliveryEvent.OrderPickedUp;
+import app.drop.messages.Location;
 import app.drop.messages.OrderReply.DriverAssigned;
 import app.drop.messages.OrderReply.DriverReleased;
 import app.drop.messages.RestaurantEvent;
@@ -20,6 +21,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -88,8 +91,19 @@ class DeliveryService {
 
     // What the clock says
 
-    /** Called when a search or an offer is due. Checks again, because something may have happened in the meantime. */
-    public void continueSearch(UUID orderId) {
+    /** Where to search, or empty when nothing is due any more. */
+    @Transactional(readOnly = true)
+    public Optional<Location> searchAround(UUID orderId) {
+        return deliveries.findById(orderId).filter(d -> d.isDue(Instant.now())).map(Delivery::pickup);
+    }
+
+    /**
+     * Called when a search or an offer is due. Checks again, because something may have happened in the meantime.
+     *
+     * @param nearest drivers near the restaurant, nearest first. They may have moved or taken a job by now: only the
+     *                claim in our own database decides who gets this one.
+     */
+    public void continueSearch(UUID orderId, List<UUID> nearest) {
         var delivery = deliveries.lock(orderId).orElseThrow();
         if (!delivery.isDue(Instant.now())) {
             return;
@@ -97,14 +111,10 @@ class DeliveryService {
         if (delivery.status() == Status.OFFERED) {
             drivers.free(orderId); // no answer in time
         }
-        offerToNearest(delivery);
-    }
-
-    private void offerToNearest(Delivery delivery) {
         // A few candidates, because another order may take the first one between our question and our claim.
-        for (var driverId : drivers.nearest(delivery.orderId(), delivery.pickup(), 5)) {
-            if (drivers.claim(driverId, delivery.orderId())) {
-                drivers.rememberOffer(delivery.orderId(), driverId);
+        for (var driverId : drivers.free(orderId, nearest, 5)) {
+            if (drivers.claim(driverId, orderId)) {
+                drivers.rememberOffer(orderId, driverId);
                 delivery.offerTo(driverId, Instant.now().plus(offerTime));
                 return;
             }
@@ -133,7 +143,7 @@ class DeliveryService {
             throw new ApiException(HttpStatus.CONFLICT, "ALREADY_ACCEPTED", "You have already accepted this job.");
         }
         drivers.free(orderId);
-        offerToNearest(delivery);
+        delivery.searchFrom(Instant.now()); // SearchClock asks the next one in a moment
     }
 
     public void pickUp(UUID driverId, UUID orderId) {

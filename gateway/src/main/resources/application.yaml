@@ -2,7 +2,7 @@ server:
   shutdown: graceful
 spring:
   application.name: gateway
-  threads.virtual.enabled: true
+  # No virtual threads: the WebSocket forwarding sends inside a lock. See docs/decisions/007.
   http.clients:
     connect-timeout: 1s
     # Longer than order-service waits for restaurant-service, so the caller gets its precise error.
@@ -12,6 +12,7 @@ spring:
     jwk-set-uri: ${JWT_JWK_SET_URI:http://localhost:8180/realms/drop/protocol/openid-connect/certs}
     audiences: drop-api
   cloud.gateway.server.webmvc:
+    websocket: { connect-timeout: 2s, send-time-limit: 2s, send-buffer-size-limit: 64KB, max-message-size: 8KB }
     routes:
       - id: restaurants
         uri: ${RESTAURANT_SERVICE_URL:http://localhost:8081}
@@ -29,6 +30,14 @@ spring:
         uri: ${DELIVERY_SERVICE_URL:http://localhost:8084}
         predicates:
           - Path=/api/driver/**,/api/drivers
+      - id: live
+        uri: ${TRACKING_SERVICE_WS_URL:ws://localhost:8091}
+        predicates:
+          - Path=/api/tracking/orders/*/live
+      - id: positions
+        uri: ${TRACKING_SERVICE_URL:http://localhost:8091}
+        predicates:
+          - Path=/api/tracking/position
 management:
   endpoint.health.probes.enabled: true
   endpoints.web.exposure.include: health

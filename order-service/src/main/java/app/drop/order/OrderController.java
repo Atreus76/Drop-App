@@ -1,5 +1,6 @@
 package app.drop.order;
 
+import app.drop.messages.Location;
 import app.drop.order.OrderService.Basket;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
@@ -113,7 +114,8 @@ class OrderController {
                      String deliveryAddress, String driverNote, Instant placedAt,
                      PaymentState paymentState, String paymentMessage, CancelReason cancelReason,
                      Instant deadline, boolean canCancel,
-                     String driverName, Instant pickedUpAt, Instant deliveredAt) {
+                     String driverName, Instant pickedUpAt, Instant deliveredAt,
+                     Location pickup, Location dropoff) {
 
         static OrderView of(Order o) {
             return new OrderView(o.id(), o.number(), o.status(), o.restaurantId(), o.restaurantName(),
@@ -122,7 +124,7 @@ class OrderController {
                             .toList(),
                     o.foodTotal(), o.deliveryFee(), o.total(), o.deliveryAddress(), o.driverNote(), o.placedAt(),
                     o.paymentState(), o.paymentMessage(), o.cancelReason(), o.deadline(), o.status().customerCanCancel(),
-                    o.driverName(), o.pickedUpAt(), o.deliveredAt());
+                    o.driverName(), o.pickedUpAt(), o.deliveredAt(), o.pickup(), o.dropoff());
         }
     }
 

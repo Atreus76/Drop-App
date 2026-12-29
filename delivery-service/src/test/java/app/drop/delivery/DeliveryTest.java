@@ -14,19 +14,26 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.cloud.client.circuitbreaker.CircuitBreakerFactory;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Primary;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
+import org.springframework.web.client.RestClient;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executors;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -41,8 +48,26 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /** Real PostgreSQL and Kafka. The test plays order-service, the restaurant and the drivers. */
 @SpringBootTest
 @AutoConfigureMockMvc
-@Import({Containers.class, SentMessages.class})
+@Import({Containers.class, SentMessages.class, DeliveryTest.FakeTracking.class})
 class DeliveryTest {
+
+    /** Plays tracking-service: everyone in this list is near, nearest first. */
+    private static final List<UUID> near = new CopyOnWriteArrayList<>();
+    private static volatile boolean trackingIsDown;
+
+    @TestConfiguration
+    static class FakeTracking {
+        @Bean
+        @Primary
+        TrackingClient tracking(RestClient.Builder http, CircuitBreakerFactory<?, ?> breakers) {
+            return new TrackingClient(http, breakers, "http://127.0.0.1:1", Duration.ofMillis(200), Duration.ofMillis(200)) {
+                @Override
+                List<UUID> nearestDrivers(Location to) {
+                    return trackingIsDown ? super.nearestDrivers(to) : List.copyOf(near); // nothing listens on port 1
+                }
+            };
+        }
+    }
 
     private static final Location RESTAURANT = new Location(21.0245, 105.8570);
 
@@ -63,6 +88,8 @@ class DeliveryTest {
 
     @BeforeEach
     void nobodyIsOnline() {
+        near.clear();
+        trackingIsDown = false;
         db.sql("DELETE FROM offer").update();
         db.sql("DELETE FROM delivery").update();
         db.sql("DELETE FROM driver").update();
@@ -70,8 +97,8 @@ class DeliveryTest {
 
     @Test
     void theNearestDriverBringsTheFood() throws Exception {
-        driverAt(0.02);
-        var near = driverAt(0.001);
+        var near = driver();
+        driver();
         assign(order);
         awaitOffer(near, order);
         act(near, "pickup").andExpect(jsonPath("$.code").value("NOT_ACCEPTED"));
@@ -93,9 +120,9 @@ class DeliveryTest {
 
     @Test
     void afterANoOrNoAnswerTheNextDriverIsAskedAndNobodyTwice() throws Exception {
-        var first = driverAt(0.001);
-        var second = driverAt(0.002);
-        var third = driverAt(0.003);
+        var first = driver();
+        var second = driver();
+        var third = driver();
         assign(order);
         awaitOffer(first, order);
         act(first, "decline").andExpect(status().isNoContent());
@@ -105,24 +132,47 @@ class DeliveryTest {
         act(second, "accept").andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("OFFER_GONE"));
         act(third, "decline").andExpect(status().isNoContent());
 
-        service.continueSearch(order);
+        service.continueSearch(order, List.of(first, second, third));
         assertThat(delivery(order).status()).isEqualTo(Delivery.Status.SEARCHING);
-        var newcomer = driverAt(0.05);
+        var newcomer = driver();
         awaitOffer(newcomer, order);
     }
 
+    /** Positions can be wrong or old. Only our own database says who is free. */
     @Test
-    void aSilentDriverGetsNoOffer() throws Exception {
-        var silent = driverAt(0.001);
-        db.sql("UPDATE driver SET seen_at = now() - interval '31 seconds' WHERE id = ?").param(silent).update();
-        var awake = driverAt(0.02);
+    void aDriverWhoIsNearButNotFreeGetsNoOffer() throws Exception {
+        var busy = driver();
+        drivers.claim(busy, UUID.randomUUID());
+        var offline = driver();
+        drivers.offline(offline);
+        near.add(UUID.randomUUID()); // never went online here
+        var free = driver();
         assign(order);
-        awaitOffer(awake, order);
+        awaitOffer(free, order);
+    }
+
+    @Test
+    void whileTrackingIsDownTheSearchWaitsAndDeliveriesGoOn() throws Exception {
+        var first = driver();
+        assign(order);
+        awaitOffer(first, order);
+        act(first, "accept").andExpect(status().isNoContent());
+        trackingIsDown = true;
+        var second = driver();
+        var waiting = UUID.randomUUID();
+        assign(waiting);
+        await().during(Duration.ofSeconds(2)).until(() -> delivery(waiting).status() == Delivery.Status.SEARCHING);
+        service.receiveEvent(sent.record(new FoodReady(order), UUID.randomUUID()));
+        act(first, "pickup").andExpect(status().isNoContent());
+        act(first, "deliver").andExpect(status().isNoContent());
+        near.remove(first);
+        trackingIsDown = false;
+        awaitOffer(second, waiting);
     }
 
     @Test
     void aCancelFreesTheDriver() throws Exception {
-        var driver = driverAt(0.001);
+        var driver = driver();
         assign(order);
         awaitOffer(driver, order);
         act(driver, "accept").andExpect(status().isNoContent());
@@ -135,10 +185,10 @@ class DeliveryTest {
 
     @Test
     void aCancelBeforeTheRequestWins() {
-        var driver = driverAt(0.001);
+        var driver = driver();
         release(order);
         assign(order);
-        service.continueSearch(order);
+        service.continueSearch(order, near);
         assertThat(statusOf(driver)).isEqualTo(Drivers.Status.AVAILABLE);
         assertThat(delivery(order).status()).isEqualTo(Delivery.Status.RELEASED);
     }
@@ -149,7 +199,7 @@ class DeliveryTest {
         for (int i = 0; i < 20; i++) {
             nobodyIsOnline();
             var id = UUID.randomUUID();
-            var driver = driverAt(0.001);
+            var driver = driver();
             assign(id);
             awaitOffer(driver, id);
             atOnce(List.of(() -> {
@@ -171,7 +221,7 @@ class DeliveryTest {
     @Test
     void oneDriverIsNeverClaimedTwice() throws Exception {
         for (int i = 0; i < 20; i++) {
-            var driver = driverAt(0.001);
+            var driver = driver();
             var claims = new ArrayList<Callable<Boolean>>();
             for (int n = 0; n < 8; n++) {
                 claims.add(() -> drivers.claim(driver, UUID.randomUUID()));
@@ -183,7 +233,7 @@ class DeliveryTest {
     @Test
     void manyOrdersShareTheDriversOneEach() throws Exception {
         for (int i = 0; i < 100; i++) {
-            driverAt(0.0001 * i);
+            driver();
         }
         var orders = new ArrayList<UUID>();
         var starts = new ArrayList<Callable<Void>>();
@@ -192,7 +242,7 @@ class DeliveryTest {
             orders.add(id);
             starts.add(() -> {
                 assign(id);
-                service.continueSearch(id);
+                service.continueSearch(id, near);
                 return null;
             });
         }
@@ -205,22 +255,15 @@ class DeliveryTest {
 
     @Test
     void onlyTheSimulatorPlaysOtherDrivers() throws Exception {
-        var driver = driverAt(0.001);
-        var body = "{\"lat\": 21, \"lng\": 105}";
+        var driver = driver();
         var other = UUID.randomUUID();
         // A normal driver who sends the header stays themselves.
-        http.perform(put("/api/driver/location").with(driver(other)).header("X-Driver-Id", driver)
-                        .contentType(MediaType.APPLICATION_JSON).content(body))
-                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("NOT_ONLINE"));
-        http.perform(put("/api/driver/location").with(user(other, "DRIVER_SIMULATOR")).header("X-Driver-Id", driver)
-                        .contentType(MediaType.APPLICATION_JSON).content(body))
+        http.perform(get("/api/driver").with(driver(other)).header("X-Driver-Id", driver))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("OFFLINE"));
+        http.perform(get("/api/driver").with(user(other, "DRIVER_SIMULATOR")).header("X-Driver-Id", driver))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("AVAILABLE"));
-        http.perform(put("/api/driver/location").with(user(other, "DRIVER_SIMULATOR"))
-                .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isBadRequest());
-        http.perform(put("/api/driver/location").with(user(other, "CUSTOMER"))
-                .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isForbidden());
-        http.perform(put("/api/driver/location").with(driver(driver))
-                .contentType(MediaType.APPLICATION_JSON).content("{\"lat\": 91, \"lng\": 105}")).andExpect(status().isBadRequest());
+        http.perform(get("/api/driver").with(user(other, "DRIVER_SIMULATOR"))).andExpect(status().isBadRequest());
+        http.perform(get("/api/driver").with(user(other, "CUSTOMER"))).andExpect(status().isForbidden());
         http.perform(get("/api/drivers").with(driver(driver))).andExpect(status().isForbidden());
         http.perform(get("/api/drivers").with(user(other, "ADMIN"))).andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].id").value(driver.toString()));
@@ -228,25 +271,27 @@ class DeliveryTest {
 
     @Test
     void goingOnlineAgainKeepsTheJob() throws Exception {
-        var driver = driverAt(0.001);
+        var driver = driver();
         assign(order);
         awaitOffer(driver, order);
         act(driver, "accept").andExpect(status().isNoContent());
         http.perform(put("/api/driver/online").with(driver(driver)).contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"name\": \"Quân\", \"location\": {\"lat\": 21, \"lng\": 105}}"))
+                        .content("{\"name\": \"Quân\"}"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("BUSY"))
                 .andExpect(jsonPath("$.job.orderId").value(order.toString()))
                 .andExpect(jsonPath("$.job.status").value("ASSIGNED"));
     }
 
-    private UUID driverAt(double degreesAway) {
+    /** Goes online, a bit further away than the ones before. */
+    private UUID driver() {
         var id = UUID.randomUUID();
-        drivers.online(id, "Quân", new Location(RESTAURANT.lat() + degreesAway, RESTAURANT.lng()));
+        drivers.online(id, "Quân");
+        near.add(id);
         return id;
     }
 
     private void assign(UUID id) {
-        command(new AssignDriver(id, 1001, "Bếp Cô Hạnh", RESTAURANT, "24 Hàng Bài", null));
+        command(new AssignDriver(id, 1001, "Bếp Cô Hạnh", RESTAURANT, RESTAURANT, "24 Hàng Bài", null));
     }
 
     private void release(UUID id) {

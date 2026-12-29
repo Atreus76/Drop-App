@@ -39,6 +39,8 @@ class Order {
     /** Where the driver collects the food. */
     private double pickupLat;
     private double pickupLng;
+    private double dropoffLat;
+    private double dropoffLng;
     @ElementCollection
     @CollectionTable(name = "order_line", joinColumns = @JoinColumn(name = "order_id"))
     @OrderColumn(name = "position")
@@ -84,6 +86,9 @@ class Order {
         this.restaurantName = restaurantName;
         this.pickupLat = pickup.lat();
         this.pickupLng = pickup.lng();
+        var dropoff = AddressBook.locate(deliveryAddress, pickup);
+        this.dropoffLat = dropoff.lat();
+        this.dropoffLng = dropoff.lng();
         this.lines.addAll(lines);
         this.foodTotal = lines.stream().mapToLong(OrderLine::total).sum();
         this.deliveryFee = deliveryFee;
@@ -198,6 +203,14 @@ class Order {
 
     Location pickup() {
         return new Location(pickupLat, pickupLng);
+    }
+
+    Location dropoff() {
+        return new Location(dropoffLat, dropoffLng);
+    }
+
+    UUID driverId() {
+        return driverId;
     }
 
     String driverName() {

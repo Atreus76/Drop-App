@@ -1,10 +1,11 @@
 # Drop
 
 A food delivery platform built as microservices: a customer orders, the restaurant accepts, a driver is found,
-the card is charged, and the customer watches the driver arrive. Java 21, Spring Boot, PostgreSQL, Kafka, Keycloak.
+the card is charged, and the customer watches the driver arrive. Java 21, Spring Boot, PostgreSQL, Redis, Kafka, Keycloak.
 
-**Now:** phases 0 to 3. A customer orders and the money is held; the restaurant accepts; a driver is found; the card is charged and
-cooking starts; the driver brings the food. If anything fails before the charge, the steps that ran are undone. The live map is next.
+**Now:** phases 0 to 4. A customer orders and the money is held; the restaurant accepts; a driver is found; the card is charged and
+cooking starts; the driver brings the food while the customer watches on a map. If anything fails before the charge, the steps that ran are
+undone. Notifications are next.
 
 ## Run it
 
@@ -46,6 +47,7 @@ To stop: `docker compose down`. Add `-v` to also delete all data.
 | `order-service` | Orders, and the saga that leads each one through its steps |
 | `payment-service` | Holds, charges and releases money, through a simulated card provider or Stripe |
 | `delivery-service` | Offers each order to the nearest drivers, one after the other |
+| `tracking-service` | Knows where drivers are, and shows it to customers live. Runs twice |
 | `driver-simulator` | 100 fake drivers that use the same API as a real one |
 | `messages` | The messages the services send each other: the only shared code |
 | `web` | The web pages, in plain JavaScript |
