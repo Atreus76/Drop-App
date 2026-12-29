@@ -29,6 +29,7 @@ class Payment {
     private String providerId;
     private boolean cancelRequested;
     private int tries;
+    private int keyVersion;
     private Instant nextTryAt;
 
     protected Payment() {
@@ -93,14 +94,19 @@ class Payment {
         nextTryAt = time;
     }
 
+    void useNewKey() {
+        keyVersion++;
+    }
+
     /** The same question always has the same key, also after a restart. A new card is a new question. */
     String idempotencyKey() {
-        return switch (status) {
+        var question = switch (status) {
             case HOLDING -> "hold-" + orderId + "-" + attempt;
             case CHARGING -> "charge-" + orderId;
             case RELEASING -> "release-" + orderId;
             default -> throw new IllegalStateException("Nothing to ask for " + status);
         };
+        return keyVersion == 0 ? question : question + "-v" + keyVersion;
     }
 
     UUID orderId() {

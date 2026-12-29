@@ -30,6 +30,8 @@ class StripeCardsTest {
     private static final String WRONG_STATE = """
             {"error": {"type": "invalid_request_error", "code": "payment_intent_unexpected_state", "message": "no"}}""";
 
+    private static final String SERVER_ERROR = "{\"error\": {\"type\": \"api_error\", \"message\": \"oops\"}}";
+
     record Answer(int status, String body, long delay) {
     }
 
@@ -91,12 +93,28 @@ class StripeCardsTest {
     }
 
     @Test
-    void aTimeoutAndAServerErrorAreNotClear() {
+    void afterATimeoutTheSameKeyIsUsedAgain() {
         answers.add(new Answer(200, CHARGED, 800));
-        assertThatThrownBy(() -> stripe.charge(ORDER, "pi_1", 1, "k")).isInstanceOf(NoClearAnswer.class);
-        answers.add(new Answer(500, "{\"error\": {\"type\": \"api_error\", \"message\": \"oops\"}}", 0));
-        assertThatThrownBy(() -> stripe.charge(ORDER, "pi_1", 1, "k")).isInstanceOf(NoClearAnswer.class);
-        assertThat(requests).hasSize(2).allSatisfy(r -> assertThat(r.key()).isEqualTo("k"));
+        assertThatThrownBy(() -> stripe.charge(ORDER, "pi_1", 1, "k"))
+                .isInstanceOfSatisfying(NoClearAnswer.class, e -> assertThat(e.newKeyIsSafe()).isFalse());
+        assertThat(requests).singleElement().satisfies(r -> assertThat(r.key()).isEqualTo("k"));
+    }
+
+    @Test
+    void afterAServerErrorThePaymentItselfIsAsked() throws Exception {
+        answers.add(new Answer(500, SERVER_ERROR, 0));
+        answers.add(new Answer(200, CHARGED, 0));
+        assertThat(stripe.charge(ORDER, "pi_1", 1, "k").isYes()).isTrue();
+
+        answers.add(new Answer(500, SERVER_ERROR, 0));
+        answers.add(new Answer(200, HELD, 0)); // nothing happened
+        assertThatThrownBy(() -> stripe.charge(ORDER, "pi_1", 1, "k"))
+                .isInstanceOfSatisfying(NoClearAnswer.class, e -> assertThat(e.newKeyIsSafe()).isTrue());
+
+        answers.add(new Answer(500, SERVER_ERROR, 0));
+        answers.add(new Answer(500, SERVER_ERROR, 0)); // the question about the payment fails too
+        assertThatThrownBy(() -> stripe.release(ORDER, "pi_1", 1, "k"))
+                .isInstanceOfSatisfying(NoClearAnswer.class, e -> assertThat(e.newKeyIsSafe()).isFalse());
     }
 
     @Test

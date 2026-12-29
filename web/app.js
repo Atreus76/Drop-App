@@ -212,7 +212,7 @@ function describe(o) {
     case 'CHARGING': return ['The restaurant said yes', 'We’re charging your card.', 2];
     case 'CONFIRMED': return ['Your food is being cooked', 'Your card is charged. Finding a driver is not built yet, so the order stops here.', 3];
     case 'DELIVERED': return ['Enjoy your meal', 'Your order was delivered.', 6];
-    case 'CANCELLING': return [CANCELLED_BECAUSE[o.cancelReason][0], 'We’re releasing the hold on your card.', -1];
+    case 'CANCELLING': return ['Cancelling your order', 'We’re releasing the hold on your card.', -1];
     default: return [CANCELLED_BECAUSE[o.cancelReason][0], `${CANCELLED_BECAUSE[o.cancelReason][1]} You were not charged.`, -1];
   }
 }
@@ -222,7 +222,7 @@ const STATUS = {
 };
 const MONEY = { HOLDING: 'Being held', HELD: 'On hold, not charged yet', CHARGED: 'Charged to your card' };
 const time = (iso) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-const STEPS = ['Money held', 'Restaurant’s answer', 'Payment', 'Cooking', 'On the way to you', 'Delivered'];
+const STEPS = ['Hold the money', 'Restaurant’s answer', 'Payment', 'Cooking', 'On the way to you', 'Delivered'];
 
 async function orderList() {
   if (!isLoggedIn()) {
@@ -308,7 +308,14 @@ async function board() {
   if (!restaurant) return [header(), h('main', { class: 'narrow' }, h('h1', {}, 'You have no restaurant yet'))];
   const path = `/restaurants/${restaurant.id}/tickets`;
   const summary = h('p', { class: 'quiet', 'aria-live': 'polite' });
-  const columns = h('div', { class: 'board' });
+  const lists = new Map(); // status -> the element that holds its tickets
+  const counts = new Map();
+  const columns = h('div', { class: 'board' }, COLUMNS.map(([status, title, hint]) => {
+    lists.set(status, h('div', { class: 'stack' }));
+    counts.set(status, h('span'));
+    return h('section', { class: 'column' },
+      h('div', { class: 'row' }, h('h2', {}, title), counts.get(status)), h('p', { class: 'quiet' }, hint), lists.get(status));
+  }));
 
   async function answer(ticket, what) {
     try {
@@ -316,45 +323,61 @@ async function board() {
     } catch (e) {
       say(e.message);
     }
-    await load();
+    await load().catch(tick); // the answer counts even if this fails; the board tries again in 2 seconds
   }
 
   function ticketCard(t) {
-    const left = Math.max(0, Math.floor((new Date(t.answerBy) - Date.now()) / 1000));
-    return h('article', { class: `ticket ${t.status === 'NEW' ? 'new' : ''}` },
-      h('div', { class: 'row' }, h('h3', {}, String(t.orderNumber)),
-        h('strong', {}, t.status === 'NEW' ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')} left` : `Since ${time(t.changedAt)}`)),
+    const clock = h('strong', {}, t.status === 'NEW' ? '' : `Since ${time(t.changedAt)}`);
+    const element = h('article', { class: `ticket ${t.status === 'NEW' ? 'new' : ''}` },
+      h('div', { class: 'row' }, h('h3', {}, String(t.orderNumber)), clock),
       h('ul', {}, t.items.map((i) => h('li', {}, `${i.quantity} × ${i.name}`))),
       t.status === 'NEW' && h('div', { class: 'answers' },
         h('button', { class: 'outline', 'aria-label': `Reject order ${t.orderNumber}`, onclick: () => answer(t, 'reject') }, 'Reject'),
         h('button', { class: 'dark', 'aria-label': `Accept order ${t.orderNumber}`, onclick: () => answer(t, 'accept') }, 'Accept')),
       t.status === 'COOKING' && h('button', { class: 'dark', 'aria-label': `Order ${t.orderNumber} is ready`, onclick: () => answer(t, 'ready') }, 'Food is ready'));
+    return { status: t.status, answerBy: t.answerBy, element, clock };
   }
 
-  let tickets = [];
-  function draw() {
-    const waiting = tickets.filter((t) => t.status === 'NEW').length;
-    summary.textContent = waiting === 0 ? 'Nothing waiting for an answer' : waiting === 1 ? '1 order needs an answer' : `${waiting} orders need an answer`;
-    // Drawing replaces the buttons, so keep the keyboard where it was.
-    const focused = document.activeElement?.getAttribute('aria-label');
-    columns.replaceChildren(...COLUMNS.map(([status, title, hint]) => {
-      const mine = tickets.filter((t) => t.status === status);
-      return h('section', { class: 'column' },
-        h('div', { class: 'row' }, h('h2', {}, title), h('span', {}, String(mine.length))),
-        h('p', { class: 'quiet' }, hint),
-        mine.length ? mine.map(ticketCard) : h('p', { class: 'quiet' }, 'No orders here'));
-    }));
-    if (focused) [...columns.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === focused)?.focus();
+  // A card stays the same element for as long as its ticket does not change. If it were drawn again while someone
+  // presses a button, the press would be lost.
+  const cards = new Map();
+
+  function tick() {
+    for (const card of cards.values()) {
+      if (card.status !== 'NEW') continue;
+      const left = Math.max(0, Math.floor((new Date(card.answerBy) - Date.now()) / 1000));
+      card.clock.textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')} left`;
+    }
   }
+
   async function load() {
-    tickets = await api('GET', path);
-    draw();
+    const tickets = await api('GET', path);
+    for (const [id, card] of cards) {
+      if (!tickets.some((t) => t.orderId === id && t.status === card.status)) {
+        card.element.remove();
+        cards.delete(id);
+      }
+    }
+    for (const [status, list] of lists) {
+      const mine = tickets.filter((t) => t.status === status);
+      counts.get(status).textContent = mine.length;
+      mine.forEach((t, i) => {
+        if (cards.has(t.orderId)) return;
+        const card = ticketCard(t);
+        cards.set(t.orderId, card);
+        list.insertBefore(card.element, list.children[i] ?? null);
+      });
+    }
+    const waiting = tickets.filter((t) => t.status === 'NEW').length;
+    const text = waiting === 0 ? 'Nothing waiting for an answer' : waiting === 1 ? '1 order needs an answer' : `${waiting} orders need an answer`;
+    if (summary.textContent !== text) summary.textContent = text; // or a screen reader would repeat it
+    tick();
   }
 
   await load();
   if (location.hash === '#/board') {
     let ticks = 0;
-    every(1, () => (++ticks % 2 ? draw() : load().catch(() => {})));
+    every(1, () => (++ticks % 2 ? tick() : load().catch(tick)));
   }
   return [header(), h('main', { class: 'wide stack' }, h('div', {}, h('h1', {}, restaurant.name), summary), columns)];
 }

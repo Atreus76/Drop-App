@@ -35,8 +35,21 @@ interface CardProvider {
 
     /** Timeout, lost connection or an error on their side. The money may or may not have moved, so ask again. */
     class NoClearAnswer extends Exception {
+
+        private final boolean newKeyIsSafe;
+
         NoClearAnswer(Throwable cause) {
+            this(cause, false);
+        }
+
+        /** @param newKeyIsSafe true only when we know that nothing happened and that the old key is used up */
+        NoClearAnswer(Throwable cause, boolean newKeyIsSafe) {
             super(cause.toString(), cause);
+            this.newKeyIsSafe = newKeyIsSafe;
+        }
+
+        boolean newKeyIsSafe() {
+            return newKeyIsSafe;
         }
     }
 }

@@ -86,3 +86,4 @@ td .price { width: 130px; }
 .answers { display: grid; grid-template-columns: 1fr 1.6fr; gap: 10px; }
 .answers .outline { padding: 0; border-radius: 10px; }
 .dark { background: var(--ink); color: #fff; min-height: 52px; font-weight: 700; }
+.column .stack:empty::before { content: 'No orders here'; color: #D9CBD6; }

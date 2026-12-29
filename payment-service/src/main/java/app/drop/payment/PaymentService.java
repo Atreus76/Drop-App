@@ -12,6 +12,7 @@ import app.drop.messages.PaymentCommand.CancelAuthorization;
 import app.drop.messages.PaymentCommand.CapturePayment;
 import app.drop.messages.Topics;
 import app.drop.payment.CardConfig.StripeProperties;
+import app.drop.payment.CardProvider.NoClearAnswer;
 import app.drop.payment.CardProvider.Result;
 import app.drop.payment.Payment.Status;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -154,6 +155,9 @@ class PaymentService {
         }
         var wait = retryDelay.multipliedBy(1L << Math.min(payment.tries() - 1, 6));
         payment.tryAgainAt(Instant.now().plus(wait));
+        if (e instanceof NoClearAnswer answer && answer.newKeyIsSafe()) {
+            payment.useNewKey();
+        }
         if (payment.tries() >= 5) {
             log.error("ALERT: {} for order {} has no clear answer after {} tries: {}",
                     payment.status(), payment.orderId(), payment.tries(), e.toString());
