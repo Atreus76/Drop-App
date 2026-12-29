@@ -12,7 +12,7 @@ public sealed interface DeliveryCommand extends Message {
 
     /** Find a driver, and keep trying until {@link ReleaseDriver} comes. */
     record AssignDriver(UUID orderId, long orderNumber, String restaurantName, Location pickup,
-                        String deliveryAddress, String driverNote) implements DeliveryCommand {
+                        Location dropoff, String deliveryAddress, String driverNote) implements DeliveryCommand {
     }
 
     /** Stop searching, or free the driver. Safe to repeat, and safe when there is no driver. */

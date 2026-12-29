@@ -29,10 +29,10 @@ drivers would need 100 Keycloak users. Everyone else who sends the header stays 
 
 **Rejected:**
 - *Offering to several drivers at once.* Faster, but most of them would lose the race after pressing "accept".
-- *PostGIS.* Sorting some hundred drivers in one city needs only Pythagoras.
 - *A lock in Redis.* One more system, and the database already gives the guarantee.
 
 **Costs and limits:**
 - A driver who accepts and then disappears for good keeps the order. An admin will need a way to give it to someone else (not in the plan).
 - Addresses are not looked up on a map. Each address gets a made-up point 0.5 to 2 km from the restaurant, always the same one.
-- The driver reports positions straight to delivery-service. That moves to tracking-service in phase 4.
+
+**Changed in phase 4:** positions moved to tracking-service, which answers who is near. See decision 8.

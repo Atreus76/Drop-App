@@ -8,7 +8,6 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 
 import java.time.Instant;
-import java.util.Random;
 import java.util.UUID;
 
 /** The way of one order from the restaurant to the customer. */
@@ -52,9 +51,8 @@ class Delivery {
         restaurantName = command.restaurantName();
         pickupLat = command.pickup().lat();
         pickupLng = command.pickup().lng();
-        var dropoff = pretendToFind(command.deliveryAddress(), command.pickup());
-        dropoffLat = dropoff.lat();
-        dropoffLng = dropoff.lng();
+        dropoffLat = command.dropoff().lat();
+        dropoffLng = command.dropoff().lng();
         deliveryAddress = command.deliveryAddress();
         driverNote = command.driverNote();
         searchFrom(Instant.now());
@@ -66,15 +64,6 @@ class Delivery {
         delivery.orderId = orderId;
         delivery.status = Status.RELEASED;
         return delivery;
-    }
-
-    /** Real maps are not part of this project. The same address always gives the same point, 0.5 to 2 km away. */
-    private static Location pretendToFind(String address, Location near) {
-        var random = new Random(address.hashCode());
-        var angle = random.nextDouble() * 2 * Math.PI;
-        var km = 0.5 + 1.5 * random.nextDouble();
-        return new Location(near.lat() + km / 111.2 * Math.cos(angle),
-                near.lng() + km / (111.2 * Math.cos(Math.toRadians(near.lat()))) * Math.sin(angle));
     }
 
     void searchFrom(Instant time) {

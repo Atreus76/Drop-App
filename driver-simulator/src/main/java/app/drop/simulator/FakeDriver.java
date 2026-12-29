@@ -62,10 +62,10 @@ class FakeDriver implements Runnable {
     }
 
     private void step() throws IOException, InterruptedException {
-        var here = Map.of("lat", lat, "lng", lng);
+        reportPosition();
         var reply = online
-                ? api.call(id, "PUT", "/location", here)
-                : api.call(id, "PUT", "/online", Map.of("name", name, "location", here));
+                ? api.call(id, "GET", "/driver", null)
+                : api.call(id, "PUT", "/driver/online", Map.of("name", name));
         online = reply.status() == 200;
         if (!online) {
             DriverSimulator.errors.incrementAndGet();
@@ -89,6 +89,17 @@ class FakeDriver implements Runnable {
         }
     }
 
+    /** Without tracking-service nobody sees the driver, but the food still arrives. */
+    private void reportPosition() throws InterruptedException {
+        try {
+            if (api.call(id, "PUT", "/tracking/position", Map.of("lat", lat, "lng", lng)).status() != 204) {
+                DriverSimulator.errors.incrementAndGet();
+            }
+        } catch (IOException e) {
+            DriverSimulator.errors.incrementAndGet();
+        }
+    }
+
     /** 8 of 10 say yes, one says no, and one does not look at the phone. */
     private void answer(String order) throws IOException, InterruptedException {
         if (order.equals(ignored)) {
@@ -102,7 +113,7 @@ class FakeDriver implements Runnable {
     }
 
     private boolean act(String order, String what) throws IOException, InterruptedException {
-        return api.call(id, "POST", "/job/" + order + "/" + what, null).status() == 204;
+        return api.call(id, "POST", "/driver/job/" + order + "/" + what, null).status() == 204;
     }
 
     private void wander() {

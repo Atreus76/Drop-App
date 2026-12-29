@@ -25,6 +25,8 @@ class SecurityConfig {
                 .authorizeHttpRequests(a -> a
                         .requestMatchers("/api/restaurants/mine", "/api/restaurants/*/tickets/**").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/restaurants/**", "/api/delivery-fee").permitAll()
+                        // A browser can't send a header with a WebSocket. tracking-service asks for the token as the first message.
+                        .requestMatchers("/api/tracking/orders/*/live").permitAll()
                         .requestMatchers("/api/**").authenticated()
                         .anyRequest().permitAll())
                 .oauth2ResourceServer(o -> o.jwt(Customizer.withDefaults()))

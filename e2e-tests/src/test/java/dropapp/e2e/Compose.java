@@ -33,5 +33,40 @@ final class Compose {
         }
     }
 
+    /** Kills the copy of tracking-service behind this port. {@link #run} "start" brings it back. */
+    static void killCopy(int port) {
+        try {
+            var find = new ProcessBuilder("docker", "ps", "-q", "--filter", "publish=" + port).start();
+            String id = new String(find.getInputStream().readAllBytes()).strip();
+            if (id.isEmpty() || new ProcessBuilder("docker", "kill", id).start().waitFor() != 0) {
+                throw new AssertionError("no copy on port " + port);
+            }
+        } catch (java.io.IOException | InterruptedException e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    /** Another container takes the address of Redis while it is away, as can happen when several restart together. */
+    static void moveRedis() {
+        String script = """
+                set -e
+                ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' drop-app-redis-1)
+                net=$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}}{{end}}' drop-app-redis-1)
+                docker stop drop-app-redis-1
+                docker run -d --rm --name tester-ip-holder --network $net redis:8-alpine sleep 600
+                docker start drop-app-redis-1
+                now=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' drop-app-redis-1)
+                docker rm -f tester-ip-holder
+                [ "$ip" != "$now" ]
+                """;
+        try {
+            if (new ProcessBuilder("bash", "-c", script).inheritIO().start().waitFor() != 0) {
+                throw new AssertionError("Redis kept its address");
+            }
+        } catch (java.io.IOException | InterruptedException e) {
+            throw new AssertionError(e);
+        }
+    }
+
     private Compose() {}
 }

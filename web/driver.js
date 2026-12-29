@@ -1,4 +1,5 @@
 import { api, h, say } from './lib.js';
+import { kilometres as distance } from './map.js';
 
 const CENTRE = { lat: 21.0285, lng: 105.8542 }; // Hoàn Kiếm lake
 const STEP_KM = 0.25; // per 3 seconds: as fast as the simulated drivers
@@ -17,10 +18,11 @@ export async function driverPage(me, every) {
   let shown = '';
   let arrived = false;
 
-  const report = () => api('PUT', '/driver/location', here).catch((e) => {
-    if (e.code === 'NOT_ONLINE') return { status: 'OFFLINE', job: null };
-    throw e;
-  });
+  /** Without tracking-service nobody sees where we are, but a delivery can still be finished. */
+  async function report() {
+    if (view.status !== 'OFFLINE') await api('PUT', '/tracking/position', here).catch(() => {});
+    return api('GET', '/driver');
+  }
 
   async function act(method, path, body) {
     try {
@@ -61,7 +63,7 @@ export async function driverPage(me, every) {
   }
 
   const offlineView = () => [h('h1', {}, 'You’re offline'), h('p', { class: 'quiet' }, 'Go online to get delivery offers.'),
-    h('button', { class: 'primary', onclick: () => act('PUT', '/driver/online', { name: me.name, location: here }) }, 'Go online')];
+    h('button', { class: 'primary', onclick: () => act('PUT', '/driver/online', { name: me.name }) }, 'Go online')];
 
   const waitingView = () => [h('h1', {}, 'Waiting for an offer'), h('p', { class: 'quiet' }, 'Keep this page open. The nearest driver is asked first.'),
     h('button', { class: 'outline', onclick: () => act('POST', '/driver/offline') }, 'Go offline')];
@@ -93,10 +95,4 @@ export async function driverPage(me, every) {
     if (++ticks % 3 === 0 && view.status !== 'OFFLINE') update().catch(() => {}); // the next one tries again
   });
   return panel;
-}
-
-function distance(a, b) {
-  const north = (a.lat - b.lat) * 111.2;
-  const east = (a.lng - b.lng) * 111.2 * Math.cos(a.lat * Math.PI / 180);
-  return Math.hypot(north, east);
 }

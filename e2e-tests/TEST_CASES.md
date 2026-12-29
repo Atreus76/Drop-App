@@ -217,10 +217,14 @@ Written before the handover, from the plan alone. Paths, settings and error code
 | P4-20 | 100 simulated drivers, 50 orders, two copies, one is restarted on the way | All DELIVERED; the money and driver checks hold | Plan | auto |
 | P4-21 | All tests of phase 0 to 3 again | Same results | Plan | auto |
 | P4-22 | Postgres, Kafka and Redis restart several times | Every service still answers | Tester | check |
+| P4-23 | Redis comes back under another network address | Both copies find it again by themselves (D11) | Tester | auto |
 | W4-01 | In the browser: the customer follows the driver on the map | The marker moves without a reload; restaurant and address are shown | Plan | auto |
 | W4-02 | The connection drops for a while | The page says so or recovers by itself, and the status stays correct | Tester | auto |
 | W4-03 | tracking-service is down | The order page still works, without a map position and without a script error | Tester | auto |
 | W4-04 | The map on a phone | No sideways scrolling | Tester | auto |
+| W4-05 | The connection goes silent without closing | The page says so or connects again (D10) | Tester | auto |
+| W4-06 | The login token runs out while the customer watches | The page connects again with a new token | Tester | auto |
+| W4-07 | The driver's phone goes silent, and comes back | The page says so until a newer position arrives | Tester | auto |
 
 After every case: the money check of phase 2 and the driver check of phase 3.
 

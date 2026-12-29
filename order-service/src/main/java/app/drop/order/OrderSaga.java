@@ -157,7 +157,7 @@ class OrderSaga {
             order.moveTo(OrderStatus.FINDING_DRIVER);
             order.answerWithin(properties.deadlines().driver());
             outbox.add(Topics.DELIVERY_COMMANDS, new AssignDriver(order.id(), order.number(), order.restaurantName(),
-                    order.pickup(), order.deliveryAddress(), order.driverNote()));
+                    order.pickup(), order.dropoff(), order.deliveryAddress(), order.driverNote()));
         }
     }
 
@@ -185,7 +185,7 @@ class OrderSaga {
             order.payment(PaymentState.CHARGED, null);
             order.moveTo(OrderStatus.CONFIRMED);
             outbox.add(Topics.RESTAURANT_COMMANDS, new StartCooking(order.id(), order.driverName()));
-            outbox.add(Topics.ORDER_EVENTS, new OrderConfirmed(order.id(), order.customerId()));
+            outbox.add(Topics.ORDER_EVENTS, new OrderConfirmed(order.id(), order.customerId(), order.driverId()));
         }
     }
 

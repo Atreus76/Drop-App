@@ -18,6 +18,7 @@ import java.net.InetSocketAddress;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -67,6 +68,7 @@ class GatewayTest {
         http.perform(get("/api/me")).andExpect(status().isUnauthorized());
         http.perform(get("/api/orders")).andExpect(status().isUnauthorized());
         http.perform(get("/api/drivers")).andExpect(status().isUnauthorized());
+        http.perform(put("/api/tracking/position")).andExpect(status().isUnauthorized());
         http.perform(get("/api/restaurants/mine")).andExpect(status().isUnauthorized());
         http.perform(post("/api/restaurants/1/menu/items")).andExpect(status().isUnauthorized());
     }
@@ -81,5 +83,10 @@ class GatewayTest {
     @Test
     void servesTheWebPages() throws Exception {
         http.perform(get("/index.html")).andExpect(status().isOk());
+    }
+
+    @Test
+    void internalAddressesAreNotForwarded() throws Exception {
+        http.perform(get("/internal/nearest-drivers?lat=21&lng=105").with(jwt())).andExpect(status().isNotFound());
     }
 }

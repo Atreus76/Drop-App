@@ -21,9 +21,11 @@ Amounts are whole đồng. IDs are UUIDs. Times are ISO 8601 in UTC.
 | `GET /api/restaurants/{id}/tickets` | its owner | 200 `[ticket]`: NEW, ACCEPTED, COOKING and READY, oldest first |
 | `POST /api/restaurants/{id}/tickets/{orderId}/accept`, `/reject`, `/ready` | its owner | 204. Repeating it is fine |
 | `GET /api/payments/{orderId}` | ADMIN | 200 payment |
-| `GET /api/drivers` | ADMIN | 200 `[{id, name, status, orderId, lastSeenAt}]` |
-| `PUT /api/driver/online` | DRIVER | 200 driver view. Body `{name, location: {lat, lng}}` |
-| `PUT /api/driver/location` | DRIVER | 200 driver view. Body `{lat, lng}`. Send it every 3 seconds |
+| `GET /api/drivers` | ADMIN | 200 `[{id, name, status, orderId}]` |
+| `PUT /api/driver/online` | DRIVER | 200 driver view. Body `{name}` |
+| `GET /api/driver` | DRIVER | 200 driver view. Ask every 3 seconds to hear about jobs |
+| `PUT /api/tracking/position` | DRIVER | 204. Body `{lat, lng}`. Send it every 3 seconds |
+| WebSocket `/api/tracking/orders/{orderId}/live` | the order's customer | see [Follow a driver](#follow-a-driver) |
 | `POST /api/driver/offline` | DRIVER | 204 |
 | `POST /api/driver/job/{orderId}/accept`, `/decline`, `/pickup`, `/deliver` | DRIVER | 204. Repeating is fine, except for `/decline` |
 
@@ -52,7 +54,7 @@ they get the first order again and nothing new is ordered. If the request differ
 
 **order**: `{id, number, status, restaurantId, restaurantName, items: [{menuItemId, name, unitPrice, quantity, lineTotal}],
 foodTotal, deliveryFee, total, deliveryAddress, driverNote, placedAt, paymentState, paymentMessage, cancelReason, deadline, canCancel,
-driverName, pickedUpAt, deliveredAt}`
+driverName, pickedUpAt, deliveredAt, pickup: {lat, lng}, dropoff: {lat, lng}}`
 
 - `status`: `PENDING_PAYMENT`, `WAITING_RESTAURANT`, `FINDING_DRIVER`, `CHARGING`, `CONFIRMED`, `DELIVERED`, or `CANCELLING`
   and then `CANCELLED`. While `CONFIRMED`, `pickedUpAt` tells cooking from being on the road.
@@ -70,19 +72,34 @@ driver has the food.
 **payment**: `{orderId, status, amount, attempt, tries, providerId, simulatedOperations: [{kind, amount}]}`. The operations
 are what the simulated provider really did: `HOLD`, `CHARGE`, `RELEASE`, `DECLINE`. With Stripe the list is null.
 
-**driver view**: `{status, job}`, the same answer for `online` and `location`. So one call reports the position, shows that the
-driver is still there, and brings news about jobs.
+**driver view**: `{status, job}`
 
 - `status`: `OFFLINE`, `AVAILABLE`, `OFFERED`, `BUSY`
 - `job`: null, or `{orderId, orderNumber, status, restaurantName, pickup, dropoff, deliveryAddress, driverNote, foodReady,
   offerExpiresAt}` with the status `OFFERED`, `ASSIGNED` or `PICKED_UP`
 
-An offer goes to the nearest free driver and lasts 30 seconds. Then, or after a decline, the next one is asked. A driver is asked at
+An offer goes to the nearest free driver within 10 km whose position is known, and lasts 30 seconds. Then, or after a decline, the next one is asked. A driver is asked at
 most once per order. If nobody accepts within 10 minutes, the order is cancelled with `NO_DRIVER`. A driver who is silent for 30
 seconds gets no new offers, but keeps the job they have.
 
 **Playing many drivers:** a token of the client `driver-simulator` may name any driver with the header `X-Driver-Id: <uuid>`. For
 everyone else the header means nothing.
+
+## Follow a driver
+
+Connect to `ws://localhost:8080/api/tracking/orders/{orderId}/live` and send `{"token": "<access token>"}` within 5 seconds.
+
+The server then sends `{lat, lng, at}`: the last known position at once, if there is one, and every new one. `at` always goes up. This
+works from `CONFIRMED` until the order is delivered. The server closes the connection with one of these codes:
+
+| Code | Meaning | What to do |
+|---|---|---|
+| 1000 | The order was delivered | Stop |
+| 4401 | No token in time, a bad one, or it ran out | Connect again with a new token |
+| 4404 | Not your order, or not on its way. Right after the charge it can take a moment | Try again a little later while the order is `CONFIRMED` |
+| other | A copy of the service stopped, or Redis did not answer | Connect again |
+
+For tests that need one certain copy: ports 8091 and 8092 on this computer lead straight to them.
 
 ## Errors
 
@@ -101,7 +118,7 @@ role: those have an empty body and a `WWW-Authenticate` header.
 | 409 | `PAYMENT_IN_PROGRESS`, `NOT_WAITING_FOR_PAYMENT` | A card is being checked, or the order is past that step |
 | 409 | `TOO_LATE_TO_CANCEL` | The charge is on its way or done |
 | 409 | `TICKET_CLOSED`, `ALREADY_ACCEPTED`, `NOT_COOKING` | The ticket is in another state |
-| 409 | `NOT_ONLINE`, `HAS_JOB` | The driver was never online, or wants to go offline with an offer or a job |
+| 409 | `HAS_JOB` | The driver wants to go offline with an offer or a job |
 | 409 | `OFFER_GONE` | The offer ran out, the order was cancelled, or the job is another driver's |
 | 409 | `NOT_ACCEPTED`, `ALREADY_ACCEPTED`, `FOOD_NOT_READY`, `NOT_PICKED_UP` | The job is at another step |
 | 422 | `RESTAURANT_NOT_FOUND`, `ITEM_NOT_ON_MENU` | The order names something that is not there |

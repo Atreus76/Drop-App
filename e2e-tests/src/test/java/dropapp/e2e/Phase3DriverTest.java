@@ -31,7 +31,8 @@ class Phase3DriverTest {
     static void shortTimes() {
         Compose.run("stop", "driver-simulator");
         Compose.configure("order-service", Map.of("DRIVER_DEADLINE", "10s"));
-        Compose.configure("delivery-service", Map.of("OFFER_TIME", "2s", "DRIVER_SILENCE", "5s"));
+        Compose.configure("delivery-service", Map.of("OFFER_TIME", "2s"));
+        Compose.configure("tracking-service", Map.of("DRIVER_SILENCE", "5s"));
         pause(5000); // drivers of earlier tests fall silent
         messages = new Messages();
     }
@@ -41,6 +42,7 @@ class Phase3DriverTest {
         messages.close();
         Compose.configure("order-service", Map.of());
         Compose.configure("delivery-service", Map.of());
+        Compose.configure("tracking-service", Map.of());
     }
 
     @AfterEach
@@ -311,13 +313,12 @@ class Phase3DriverTest {
         Driver driver = driver("Lost", 1);
         for (String point : List.of("{}", "{\"lat\":91,\"lng\":0}", "{\"lat\":0,\"lng\":-181}", "{\"lat\":\"x\",\"lng\":0}",
                 "{\"lat\":\"NaN\",\"lng\":0}", "{\"lat\":1e999,\"lng\":0}", "{\"lat\":null,\"lng\":1}")) {
-            assertThat(driver.send("PUT", "/location", json(point)).status()).as(point).isEqualTo(400);
-            assertThat(driver.send("PUT", "/online", Map.of("name", "x", "location", json(point))).status()).as(point).isEqualTo(400);
+            assertThat(driver.position(GATEWAY, json(point)).status()).as(point).isEqualTo(400);
         }
         for (String name : List.of("", " ", "\u00a0", "a\u0000", "x".repeat(121))) {
-            assertThat(driver.send("PUT", "/online", Map.of("name", name, "location", Driver.away(1))).status()).isEqualTo(400);
+            assertThat(driver.send("PUT", "/online", Map.of("name", name)).status()).isEqualTo(400);
         }
-        assertThat(Driver.named("Never online").send("PUT", "/location", Driver.away(1)).status()).isEqualTo(409);
+        assertThat(Driver.named("Never online").at(1).get("status").asText()).isEqualTo("OFFLINE");
     }
 
     private static Object json(String text) {
