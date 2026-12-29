@@ -16,9 +16,11 @@
   <packaging>pom</packaging>
 
   <modules>
+    <module>messages</module>
     <module>gateway</module>
     <module>restaurant-service</module>
     <module>order-service</module>
+    <module>payment-service</module>
   </modules>
 
   <properties>
@@ -35,15 +37,12 @@
         <type>pom</type>
         <scope>import</scope>
       </dependency>
+      <dependency>
+        <groupId>app.drop</groupId>
+        <artifactId>messages</artifactId>
+        <version>${project.version}</version>
+      </dependency>
     </dependencies>
   </dependencyManagement>
 
-  <build>
-    <plugins>
-      <plugin>
-        <groupId>org.springframework.boot</groupId>
-        <artifactId>spring-boot-maven-plugin</artifactId>
-      </plugin>
-    </plugins>
-  </build>
 </project>

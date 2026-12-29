@@ -52,6 +52,7 @@ async function toCheckout(item) {
   await page.getByRole('link', { name: 'Go to checkout' }).click();
   await login('customer1');
   await page.getByLabel('Address').fill('24 Hàng Bài, Hà Nội');
+  await page.getByLabel('Card number').fill('4242 4242 4242 4242');
 }
 
 before(async () => { browser = await chromium.launch(); });
@@ -90,15 +91,16 @@ test('W1-01 order from menu to confirmation, logging in on the way', async () =>
   await shot('checkout');
   await page.getByLabel('Address').fill('24 Hàng Bài, Hà Nội');
   await page.getByLabel('Note for the driver').fill('Blue gate');
-  await page.getByRole('button', { name: /Place order for 80,000/ }).click();
+  await page.getByLabel('Card number').fill('4242 4242 4242 4242');
+  await page.getByRole('button', { name: /Hold 80,000 ₫ and order/ }).click();
   await page.waitForURL(/#\/orders\//);
-  await page.getByRole('heading', { name: 'We have your order' }).waitFor();
+  await page.getByRole('heading', { name: 'Waiting for the restaurant' }).waitFor();
   assert.match(await text(), /24 Hàng Bài, Hà Nội\. Blue gate/);
   await shot('order');
 
   await change(pho.id, { price: 99_000, name: 'Renamed' });
   await page.reload();
-  await page.getByRole('heading', { name: 'We have your order' }).waitFor();
+  await page.getByRole('heading', { name: 'Waiting for the restaurant' }).waitFor();
   assert.ok((await text()).includes(pho.name) && /80,000 ₫/.test(await total()), 'the old order keeps its name and price');
   await page.getByRole('link', { name: 'My orders' }).click();
   await page.getByRole('heading', { name: 'My orders' }).waitFor();
@@ -110,7 +112,7 @@ test('W1-02 the price changes during checkout', async () => {
   await toCheckout(nem);
   await change(nem.id, { price: 50_000 });
   const before = (await orders())[0].id;
-  await page.getByRole('button', { name: /Place order/ }).click();
+  await page.getByRole('button', { name: /^Hold .* and order/ }).click();
   await page.waitForURL(/#\/restaurants\//);
   await page.locator('#message.shown').waitFor();
   assert.match(await page.locator('#message').innerText(), /menu changed/i);
@@ -122,7 +124,7 @@ test('W1-03 a double click places one order', async () => {
   const bun = await dish('Bún', 60_000);
   await toCheckout(bun);
   const before = (await orders()).map((o) => o.id);
-  await page.getByRole('button', { name: /Place order/ }).dblclick();
+  await page.getByRole('button', { name: /^Hold .* and order/ }).dblclick();
   await page.waitForURL(/#\/orders\//);
   assert.equal((await orders()).filter((o) => !before.includes(o.id)).length, 1);
 });
@@ -135,10 +137,10 @@ test('W1-04 the answer gets lost, the customer corrects the address and tries ag
     await route.fetch(); // the order is placed, but the browser never hears of it
     await route.abort();
   }, { times: 1 });
-  await page.getByRole('button', { name: /Place order/ }).click();
+  await page.getByRole('button', { name: /^Hold .* and order/ }).click();
   await page.locator('#message.shown').waitFor();
   await page.getByLabel('Address').fill('1 Tràng Tiền, Hà Nội');
-  await page.getByRole('button', { name: /Place order/ }).click();
+  await page.getByRole('button', { name: /^Hold .* and order/ }).click();
   await page.waitForTimeout(1500);
   const seen = await text();
   const made = (await orders()).filter((o) => !before.includes(o.id));
@@ -164,7 +166,9 @@ test('W1-06 the owner edits the menu, and customers see it', async () => {
   await page.goto(HOME);
   await page.getByRole('button', { name: 'Log in' }).click();
   await login('owner1');
+  await page.getByRole('link', { name: 'Edit menu' }).click();
   await page.getByRole('heading', { name: 'Bếp Cô Hạnh' }).waitFor();
+  await page.getByRole('button', { name: 'Save changes' }).waitFor();
   await shot('editor');
   const price = page.getByLabel(`Price of ${tra.name}`);
   const save = page.getByRole('button', { name: 'Save changes' });
@@ -233,4 +237,110 @@ test('W1-09 every page fits a phone', async () => {
   await page.locator('.order-row').first().click();
   await page.locator('.steps').waitFor();
   await fits('order');
+});
+
+/** The owner's own browser window, on the order board. */
+async function openBoard() {
+  const other = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  await other.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.abort());
+  const board = await other.newPage();
+  board.on('pageerror', (e) => errors.push(`board: ${e}`));
+  await board.goto(HOME);
+  await board.getByRole('button', { name: 'Log in' }).click();
+  await login('owner1', board);
+  await board.getByRole('heading', { name: 'Bếp Cô Hạnh' }).waitFor();
+  return board;
+}
+async function order(item) {
+  await toCheckout(item);
+  await page.getByRole('button', { name: /^Hold .* and order/ }).click();
+  await page.waitForURL(/#\/orders\//);
+  return api('customer1', 'GET', `/orders/${page.url().split('/').pop()}`);
+}
+
+test('W2-01 the customer watches while the restaurant accepts and cooks', async () => {
+  const o = await order(await dish('Phở', 65_000));
+  await page.getByRole('heading', { name: 'Waiting for the restaurant' }).waitFor();
+  assert.match(await text(), /On hold, not charged yet/);
+  const board = await openBoard();
+  await board.getByRole('button', { name: `Accept order ${o.number}` }).click();
+  await page.getByRole('heading', { name: 'Your food is being cooked' }).waitFor(); // by itself, without a reload
+  assert.match(await text(), /Charged to your card/);
+  assert.equal(await page.getByRole('button', { name: 'Cancel order' }).count(), 0);
+  await board.getByRole('button', { name: `Order ${o.number} is ready` }).click();
+  await board.getByRole('button', { name: `Order ${o.number} is ready` }).waitFor({ state: 'detached' });
+  if (SHOTS) await board.screenshot({ path: `${SHOTS}/board.png` });
+  await shot('cooking');
+  await board.context().close();
+});
+
+test('W2-02 a declined card, a wrong number, then a good card', async () => {
+  const item = await dish('Nem', 45_000);
+  await toCheckout(item);
+  const hold = page.getByRole('button', { name: /^Hold .* and order/ });
+  const before = (await orders())[0]?.id;
+  await page.getByLabel('Card number').fill('5555 5555 5555 4444');
+  await hold.click();
+  await page.locator('#message.shown').waitFor();
+  assert.equal((await orders())[0]?.id, before, 'a wrong number orders nothing');
+  await page.getByLabel('Card number').fill('4000 0000 0000 0002');
+  await hold.click();
+  await page.getByRole('heading', { name: 'That card didn’t work' }).waitFor();
+  await shot('declined');
+  await page.getByLabel('Card number').fill('4242 4242 4242 4242');
+  await page.getByRole('button', { name: /^Hold/ }).click();
+  await page.getByRole('heading', { name: 'Waiting for the restaurant' }).waitFor();
+  await page.getByRole('button', { name: 'Cancel order' }).click();
+  await page.getByRole('heading', { name: 'Order cancelled' }).waitFor();
+  await page.getByText('You were not charged').waitFor();
+});
+
+test('W2-03 the restaurant rejects', async () => {
+  const o = await order(await dish('Bún', 60_000));
+  await page.getByRole('heading', { name: 'Waiting for the restaurant' }).waitFor();
+  const board = await openBoard();
+  await board.getByRole('button', { name: `Reject order ${o.number}` }).click();
+  await page.getByRole('heading', { name: 'The restaurant can’t take your order' }).waitFor();
+  await page.getByText('You were not charged').waitFor();
+  await board.context().close();
+});
+
+test('W2-04 the restaurant accepts an order that was just cancelled', async () => {
+  const o = await order(await dish('Cơm', 55_000));
+  await page.getByRole('heading', { name: 'Waiting for the restaurant' }).waitFor();
+  const board = await openBoard();
+  const accept = board.getByRole('button', { name: `Accept order ${o.number}` });
+  await accept.waitFor();
+  // The board has not heard of it yet.
+  await board.route('**/tickets', (r) => r.abort());
+  await page.getByRole('button', { name: 'Cancel order' }).click();
+  await page.getByRole('heading', { name: 'Order cancelled' }).waitFor();
+  await accept.click();
+  await board.locator('#message.shown').waitFor();
+  assert.match(await board.locator('#message').innerText(), /cancelled/i);
+  await board.unroute('**/tickets');
+  await accept.waitFor({ state: 'detached' });
+  await board.context().close();
+});
+
+test('W2-05 the order board fits a phone', async () => {
+  const board = await openBoard();
+  await board.setViewportSize({ width: 375, height: 800 });
+  const width = await board.evaluate(() => document.documentElement.scrollWidth);
+  assert.ok(width <= 375, `the board is ${width} wide`);
+  await board.context().close();
+});
+
+test('W2-06 a slow press on the board counts', async () => {
+  const o = await order(await dish('Chè', 20_000));
+  const board = await openBoard();
+  const reject = board.getByRole('button', { name: `Reject order ${o.number}` });
+  await reject.scrollIntoViewIfNeeded();
+  const box = await reject.boundingBox();
+  await board.mouse.move(box.x + 20, box.y + 20);
+  await board.mouse.down();
+  await board.waitForTimeout(1500); // the board refreshes in the meantime
+  await board.mouse.up();
+  await reject.waitFor({ state: 'detached' });
+  await board.context().close();
 });

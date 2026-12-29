@@ -8,7 +8,7 @@ Start the platform from the repository root, then:
 cd e2e-tests
 mvn test                                  # everything
 mvn test -Dtest='Phase0*'                 # one phase
-mvn test -DexcludedGroups=outage          # leave the containers alone
+mvn test -DexcludedGroups=outage          # leave the containers alone (the others kill and restart them)
 ```
 
 The web pages are tested in a real browser:

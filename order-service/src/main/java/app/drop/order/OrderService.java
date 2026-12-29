@@ -51,7 +51,8 @@ class OrderService {
 
         var order = new Order(customerId, menu.restaurant().id(), menu.restaurant().name(),
                 copyFromMenu(menu, basket.quantities()), properties.deliveryFee(),
-                basket.deliveryAddress(), basket.driverNote(), key);
+                basket.deliveryAddress(), basket.driverNote(), key,
+                properties.deadlines().payment());
 
         if (basket.expectedTotal() != null && basket.expectedTotal() != order.total()) {
             throw new ApiException(HttpStatus.CONFLICT, "PRICE_CHANGED",

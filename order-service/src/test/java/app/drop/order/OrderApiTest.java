@@ -10,8 +10,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -19,9 +19,6 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import java.io.IOException;
 import java.net.InetAddress;
@@ -47,12 +44,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "drop.restaurant-service.read-timeout=300ms",
         "resilience4j.circuitbreaker.instances.restaurant-service.wait-duration-in-open-state=200ms"})
 @AutoConfigureMockMvc
-@Testcontainers
+@Import(Containers.class)
 class OrderApiTest {
-
-    @Container
-    @ServiceConnection
-    static final PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:18-alpine");
 
     private static final String RESTAURANT = "11111111-1111-1111-1111-111111111111";
     private static final String PHO = "11111111-0000-0000-0000-000000000001";

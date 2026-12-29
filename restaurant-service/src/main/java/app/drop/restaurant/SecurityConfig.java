@@ -20,7 +20,7 @@ class SecurityConfig {
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(a -> a
                         .requestMatchers("/actuator/health/**").permitAll()
-                        .requestMatchers("/api/restaurants/mine").hasRole("RESTAURANT")
+                        .requestMatchers("/api/restaurants/mine", "/api/restaurants/*/tickets/**").hasRole("RESTAURANT")
                         .requestMatchers(HttpMethod.GET, "/api/restaurants/**").permitAll()
                         .anyRequest().hasRole("RESTAURANT"))
                 .oauth2ResourceServer(o -> o.jwt(Customizer.withDefaults()))

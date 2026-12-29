@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.net.URI;
@@ -33,9 +34,11 @@ class OrderController {
     private static final int MAX_QUANTITY = 99;
 
     private final OrderService orders;
+    private final OrderSaga saga;
 
-    OrderController(OrderService orders) {
+    OrderController(OrderService orders, OrderSaga saga) {
         this.orders = orders;
+        this.saga = saga;
     }
 
     @PostMapping
@@ -53,6 +56,20 @@ class OrderController {
     @GetMapping("/{orderId}")
     OrderView one(@PathVariable UUID orderId, @AuthenticationPrincipal Jwt user) {
         return OrderView.of(orders.find(userId(user), orderId));
+    }
+
+    /** Answers before the money is on hold; the order shows the result. After a decline, call it again. */
+    @PostMapping("/{orderId}/payment")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    OrderView pay(@PathVariable UUID orderId, @Valid @RequestBody NewPayment payment, @AuthenticationPrincipal Jwt user) {
+        saga.pay(userId(user), orderId, payment.paymentMethod());
+        return one(orderId, user);
+    }
+
+    @PostMapping("/{orderId}/cancel")
+    OrderView cancel(@PathVariable UUID orderId, @AuthenticationPrincipal Jwt user) {
+        saga.cancel(userId(user), orderId);
+        return one(orderId, user);
     }
 
     private static UUID userId(Jwt user) {
@@ -80,6 +97,11 @@ class OrderController {
         }
     }
 
+    /** An ID like pm_123 that the card provider gives for a card. The pattern keeps real card numbers out. */
+    record NewPayment(@NotNull @Pattern(regexp = "pm_\\w{1,100}", message = "must be a card ID such as pm_card_visa")
+                      String paymentMethod) {
+    }
+
     record NewLine(@NotNull UUID menuItemId, @NotNull @Min(1) @Max(MAX_QUANTITY) Integer quantity) {
     }
 
@@ -88,14 +110,17 @@ class OrderController {
 
     record OrderView(UUID id, long number, OrderStatus status, UUID restaurantId, String restaurantName,
                      List<LineView> items, long foodTotal, long deliveryFee, long total,
-                     String deliveryAddress, String driverNote, Instant placedAt) {
+                     String deliveryAddress, String driverNote, Instant placedAt,
+                     PaymentState paymentState, String paymentMessage, CancelReason cancelReason,
+                     Instant deadline, boolean canCancel) {
 
         static OrderView of(Order o) {
             return new OrderView(o.id(), o.number(), o.status(), o.restaurantId(), o.restaurantName(),
                     o.lines().stream()
                             .map(l -> new LineView(l.menuItemId(), l.name(), l.unitPrice(), l.quantity(), l.total()))
                             .toList(),
-                    o.foodTotal(), o.deliveryFee(), o.total(), o.deliveryAddress(), o.driverNote(), o.placedAt());
+                    o.foodTotal(), o.deliveryFee(), o.total(), o.deliveryAddress(), o.driverNote(), o.placedAt(),
+                    o.paymentState(), o.paymentMessage(), o.cancelReason(), o.deadline(), o.status().customerCanCancel());
         }
     }
 

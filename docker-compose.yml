@@ -25,6 +25,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
       RESTAURANT_DB_PASSWORD: ${RESTAURANT_DB_PASSWORD:-restaurant}
       ORDER_DB_PASSWORD: ${ORDER_DB_PASSWORD:-orders}
+      PAYMENT_DB_PASSWORD: ${PAYMENT_DB_PASSWORD:-payment}
     ports:
       - "127.0.0.1:5433:5432"
     volumes:
@@ -37,7 +38,6 @@ services:
       timeout: 3s
       retries: 30
 
-  # Nothing uses Kafka until phase 2. It is here so that the foundation is complete.
   kafka:
     image: apache/kafka:4.1.1
     restart: unless-stopped
@@ -101,8 +101,10 @@ services:
       DB_URL: jdbc:postgresql://postgres:5432/restaurant
       DB_USER: restaurant
       DB_PASSWORD: ${RESTAURANT_DB_PASSWORD:-restaurant}
-    depends_on:
+      KAFKA_SERVERS: kafka:9092
+    depends_on: &stores
       postgres: { condition: service_healthy }
+      kafka: { condition: service_healthy }
 
   order-service:
     <<: *service
@@ -112,9 +114,29 @@ services:
       DB_URL: jdbc:postgresql://postgres:5432/orders
       DB_USER: orders
       DB_PASSWORD: ${ORDER_DB_PASSWORD:-orders}
+      KAFKA_SERVERS: kafka:9092
       RESTAURANT_SERVICE_URL: http://restaurant-service:8080
-    depends_on:
-      postgres: { condition: service_healthy }
+      PAYMENT_DEADLINE: ${PAYMENT_DEADLINE:-15m}
+      RESTAURANT_DEADLINE: ${RESTAURANT_DEADLINE:-5m}
+    depends_on: *stores
+
+  payment-service:
+    <<: *service
+    build: { context: ., args: { SERVICE: payment-service } }
+    environment:
+      <<: *jwt
+      DB_URL: jdbc:postgresql://postgres:5432/payment
+      DB_USER: payment
+      DB_PASSWORD: ${PAYMENT_DB_PASSWORD:-payment}
+      KAFKA_SERVERS: kafka:9092
+      # Empty: simulated cards. Otherwise a Stripe test key, sk_test_...
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_API_BASE: ${STRIPE_API_BASE:-https://api.stripe.com}
+      STRIPE_READ_TIMEOUT: ${STRIPE_READ_TIMEOUT:-10s}
+      PAYMENT_RETRY_DELAY: ${PAYMENT_RETRY_DELAY:-1s}
+    # Lets a fake Stripe on this computer answer, for tests.
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    depends_on: *stores
 
   gateway:
     <<: *service
@@ -123,6 +145,7 @@ services:
       <<: *jwt
       RESTAURANT_SERVICE_URL: http://restaurant-service:8080
       ORDER_SERVICE_URL: http://order-service:8080
+      PAYMENT_SERVICE_URL: http://payment-service:8080
     ports:
       - "127.0.0.1:8080:8080"
 

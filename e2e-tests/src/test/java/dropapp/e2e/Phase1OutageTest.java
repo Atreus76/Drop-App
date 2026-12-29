@@ -3,7 +3,6 @@ package dropapp.e2e;
 import static dropapp.e2e.Api.*;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.io.File;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -25,7 +24,7 @@ class Phase1OutageTest {
         String old = Phase1OrderTest.place(body);
         List<String> before = Phase1OrderTest.ids(User.CUSTOMER);
 
-        compose("stop", SERVICE);
+        Compose.run("stop", SERVICE);
         try {
             assertThat(Phase1OrderTest.read(old).get("total").asLong()).isEqualTo(80_000);
             for (int i = 0; i < 5; i++) {
@@ -36,7 +35,7 @@ class Phase1OutageTest {
             }
             assertThat(Phase1OrderTest.ids(User.CUSTOMER)).isEqualTo(before);
         } finally {
-            compose("start", SERVICE);
+            Compose.run("start", SERVICE);
         }
 
         Instant deadline = Instant.now().plusSeconds(120);
@@ -46,12 +45,5 @@ class Phase1OutageTest {
             reply = call(User.CUSTOMER, "POST", ORDERS, body);
         } while (reply.status() != 201 && Instant.now().isBefore(deadline));
         assertThat(reply.status()).as("orders work again: " + reply).isEqualTo(201);
-    }
-
-    private static void compose(String... args) throws Exception {
-        var command = new java.util.ArrayList<>(List.of("docker", "compose"));
-        command.addAll(List.of(args));
-        int exit = new ProcessBuilder(command).directory(new File(env("COMPOSE_DIR", ".."))).inheritIO().start().waitFor();
-        assertThat(exit).as(String.join(" ", command)).isZero();
     }
 }
