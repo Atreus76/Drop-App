@@ -3,7 +3,9 @@ server:
   shutdown: graceful
 spring:
   application.name: delivery-service
-  threads.virtual.enabled: true
+  # Not virtual threads: on Java 21 the Kafka client can block all of them for good. See docs/decisions/007.
+  # With normal threads the scheduler has only one, so a slow job would hold up the outbox.
+  task.scheduling.pool.size: 4
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5433/delivery}
     username: ${DB_USER:delivery}
