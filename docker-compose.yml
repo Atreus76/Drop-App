@@ -1,0 +1,131 @@
+# Local development only: the passwords here are demo values and every port is bound to this computer.
+name: drop-app
+
+x-service: &service
+  restart: unless-stopped
+  mem_limit: 512m
+  healthcheck:
+    test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/actuator/health/readiness"]
+    interval: 5s
+    timeout: 3s
+    retries: 30
+    start_period: 20s
+
+x-jwt: &jwt
+  # Tokens name the address the browser uses (JWT_ISSUER). Services fetch the keys over the Docker network.
+  JWT_ISSUER: http://localhost:8180/realms/drop
+  JWT_JWK_SET_URI: http://keycloak:8080/realms/drop/protocol/openid-connect/certs
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    mem_limit: 384m
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      RESTAURANT_DB_PASSWORD: ${RESTAURANT_DB_PASSWORD:-restaurant}
+      ORDER_DB_PASSWORD: ${ORDER_DB_PASSWORD:-orders}
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql
+      - ./infra/postgres/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
+    healthcheck:
+      # -h makes this fail during first-time setup, when PostgreSQL listens only on its socket.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  # Nothing uses Kafka until phase 2. It is here so that the foundation is complete.
+  kafka:
+    image: apache/kafka:4.1.1
+    restart: unless-stopped
+    mem_limit: 768m
+    environment:
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx384m
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENERS: INTERNAL://:9092,HOST://:9094,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,HOST://localhost:9094
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,HOST:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      # A mistyped topic name should fail, not quietly create a topic.
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+    ports:
+      - "127.0.0.1:9094:9094"
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+      start_period: 15s
+
+  keycloak:
+    image: keycloak/keycloak:26.4
+    command: ["start-dev", "--import-realm"]
+    restart: unless-stopped
+    mem_limit: 1g
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
+      KC_HOSTNAME: http://localhost:8180
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HEALTH_ENABLED: "true"
+      JAVA_OPTS_KC_HEAP: -Xms128m -Xmx512m
+    ports:
+      - "127.0.0.1:8180:8080"
+    volumes:
+      - ./infra/keycloak/drop-realm.json:/opt/keycloak/data/import/drop-realm.json:ro
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '200 OK' <&3"]
+      interval: 5s
+      timeout: 3s
+      retries: 40
+      start_period: 20s
+
+  restaurant-service:
+    <<: *service
+    build: { context: ., args: { SERVICE: restaurant-service } }
+    environment:
+      <<: *jwt
+      SPRING_PROFILES_ACTIVE: demo
+      DB_URL: jdbc:postgresql://postgres:5432/restaurant
+      DB_USER: restaurant
+      DB_PASSWORD: ${RESTAURANT_DB_PASSWORD:-restaurant}
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  order-service:
+    <<: *service
+    build: { context: ., args: { SERVICE: order-service } }
+    environment:
+      <<: *jwt
+      DB_URL: jdbc:postgresql://postgres:5432/orders
+      DB_USER: orders
+      DB_PASSWORD: ${ORDER_DB_PASSWORD:-orders}
+      RESTAURANT_SERVICE_URL: http://restaurant-service:8080
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  gateway:
+    <<: *service
+    build: { context: ., args: { SERVICE: gateway } }
+    environment:
+      <<: *jwt
+      RESTAURANT_SERVICE_URL: http://restaurant-service:8080
+      ORDER_SERVICE_URL: http://order-service:8080
+    ports:
+      - "127.0.0.1:8080:8080"
+
+volumes:
+  postgres-data:
+  kafka-data:
