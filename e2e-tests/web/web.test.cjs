@@ -674,6 +674,7 @@ test('W6-01 the admin finds a stuck order and sends its message again', async ()
     await fetch(`${HOME}/api/orders/${placed.id}/cancel`, { method: 'POST', headers: { Authorization: `Bearer ${await token('customer1')}` } });
     await page.getByRole('heading', { name: '1 order is stuck' }).waitFor({ timeout: 20000 });
     const row = page.getByRole('row').filter({ hasText: String(placed.number) });
+    await row.filter({ hasText: 'restaurant-service is down' }).waitFor({ timeout: 20000 });
     assert.match(await row.innerText(), /Cancelling: telling the kitchen[\s\S]*restaurant-service is down[\s\S]*On hold/);
     await shot('stuck');
     await page.setViewportSize({ width: 375, height: 800 });

@@ -26,7 +26,7 @@ import org.junit.jupiter.api.Test;
 @Tag("outage")
 class Phase6StuckTest {
     static final String STUCK = "/api/admin/orders/stuck";
-    static final Map<String, String> SHORT = Map.of("STUCK_AFTER", "5s", "STUCK_AFTER_WORK", "12s");
+    static final Map<String, String> SHORT = Map.of("STUCK_AFTER", "5s");
     final List<String> orders = new ArrayList<>();
     Driver driver;
 
@@ -263,6 +263,15 @@ class Phase6StuckTest {
     @Test
     @DisplayName("P6-12, P6-26 the food is not collected, then not delivered")
     void people() {
+        Compose.configure("order-service", Map.of("STUCK_AFTER", "5s", "STUCK_AFTER_WORK", "12s"));
+        try {
+            slowPeople();
+        } finally {
+            Compose.configure("order-service", SHORT);
+        }
+    }
+
+    private void slowPeople() {
         String order = finding(GOOD_CARD);
         assertThat(driver.job(order, "accept")).isEqualTo(204);
         awaitTicket(order, "COOKING");
