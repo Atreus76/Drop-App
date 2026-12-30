@@ -10,7 +10,7 @@ are stuck, and why. Traces, metrics and a load test show what the system does. K
 
 ## Run it
 
-You need JDK 21, and Docker with about 6 GB of memory.
+You need JDK 21, and Docker with about 7 GB of memory.
 
 ```sh
 ./mvnw -DskipTests package && docker compose up -d --build --wait

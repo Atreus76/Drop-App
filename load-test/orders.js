@@ -3,8 +3,9 @@ import http from 'k6/http';
 import { Trend } from 'k6/metrics';
 
 /**
- * Whole orders, at a rate that goes up in steps. New orders keep coming at that rate however slow the system gets, as
- * real customers would. The simulated drivers do their own part. At the end it asks Prometheus which part got slow.
+ * Whole orders, at a rate that goes up in steps. New orders do not wait for the old ones, as with real customers. If k6
+ * itself cannot keep up, it leaves some out: see "dropped_iterations" at the end.
+ * The simulated drivers do their own part. At the end it asks Prometheus which part got slow.
  */
 const RATES = (__ENV.RATES || '1,2,4,8,16').split(',').map(Number); // new orders per second
 const STEP = Number(__ENV.STEP || 60); // seconds per rate
