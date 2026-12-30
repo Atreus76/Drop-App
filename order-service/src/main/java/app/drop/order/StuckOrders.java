@@ -15,6 +15,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -27,6 +28,9 @@ class StuckOrders {
     private static final int MAX = 100;
     /** Asking for each one takes time, and an admin starts at the top. */
     private static final int MAX_PAYMENT_QUESTIONS = 20;
+
+    /** While a payment is in one of these, payment-service asks the card provider until it gets an answer. */
+    private static final Set<String> ASKING = Set.of("HOLDING", "CHARGING", "RELEASING");
 
     enum Reason {
         /** Our message has not reached Kafka yet. */
@@ -50,7 +54,7 @@ class StuckOrders {
                       Instant waitingSince, PaymentState paymentState, Why why, boolean canResend) {
     }
 
-    private record Payment(int tries) {
+    private record Payment(String status, int tries) {
     }
 
     private final OrderRepository orders;
@@ -130,7 +134,8 @@ class StuckOrders {
         try {
             var payment = http.get().uri(address("payment-service") + "/api/payments/{id}", orderId)
                     .header(HttpHeaders.AUTHORIZATION, "Bearer " + token).retrieve().body(Payment.class);
-            return payment == null ? 0 : payment.tries();
+            // Afterwards the number stays: it then tells how often the last step was tried, and nobody is asking any more.
+            return payment != null && ASKING.contains(payment.status()) ? payment.tries() : 0;
         } catch (RestClientException e) {
             return 0; // unknown to it, or it went down just now
         }

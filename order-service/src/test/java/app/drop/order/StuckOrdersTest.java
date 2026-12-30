@@ -60,6 +60,7 @@ class StuckOrdersTest {
 
     private static HttpServer paymentService;
     private static volatile int tries;
+    private static volatile String paymentStatus;
 
     @Autowired
     MockMvc http;
@@ -81,7 +82,7 @@ class StuckOrdersTest {
     static void startPaymentService() throws IOException {
         paymentService = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         paymentService.createContext("/", exchange -> {
-            var body = "{\"tries\": %d}".formatted(tries).getBytes(UTF_8);
+            var body = "{\"status\": \"%s\", \"tries\": %d}".formatted(paymentStatus, tries).getBytes(UTF_8);
             exchange.getResponseHeaders().add("Content-Type", "application/json");
             exchange.sendResponseHeaders(200, body.length);
             exchange.getResponseBody().write(body);
@@ -105,6 +106,7 @@ class StuckOrdersTest {
     @BeforeEach
     void waitForTheCharge() {
         tries = 0;
+        paymentStatus = "CHARGING";
         id = orders.save(new Order(customer, UUID.randomUUID(), "Bếp Cô Hạnh", new Location(21.0245, 105.857),
                 List.of(new OrderLine(UUID.randomUUID(), "Phở", 65_000, 2)), 15_000, "24 Hàng Bài", null, null,
                 Duration.ofMinutes(15))).id();
@@ -125,6 +127,8 @@ class StuckOrdersTest {
                 .andExpect(jsonPath(mine("canResend")).value(contains(true)));
         tries = 4;
         list().andExpect(jsonPath(mine("why.code")).value(contains("PROVIDER_NO_ANSWER")));
+        paymentStatus = "HELD"; // our command got lost: these were the tries of the hold
+        list().andExpect(jsonPath(mine("why.code")).value(contains("NO_REPLY")));
         reply(new PaymentCaptured(id));
         list().andExpect(jsonPath(mine("orderId")).value(empty()));
     }
