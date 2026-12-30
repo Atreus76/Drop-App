@@ -1,11 +1,14 @@
 package app.drop.tracking;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.listener.ChannelTopic;
 import org.springframework.data.redis.listener.RedisMessageListenerContainer;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -43,9 +46,39 @@ class LiveChannel {
             container.setTaskExecutor(Executors.newSingleThreadExecutor(r -> new Thread(r, "live-updates")));
             container.setSubscriptionExecutor(Executors.newSingleThreadExecutor(r -> new Thread(r, "live-subscription")));
             container.setRecoveryInterval(1_000);
+            container.setAutoStartup(false); // see StartListening
             container.addMessageListener((message, pattern) ->
                     sessions.receive(json.readValue(message.getBody(), LiveUpdate.class)), TOPIC);
             return container;
+        }
+    }
+
+    /**
+     * Starts to listen, and tries again until Redis answers. By default one missed second while the service starts
+     * would end the whole service. Once it listens, the container itself comes back after an outage.
+     */
+    @Component
+    static class StartListening {
+
+        private static final Logger log = LoggerFactory.getLogger(LiveChannel.class);
+
+        private final RedisMessageListenerContainer liveUpdates;
+
+        StartListening(RedisMessageListenerContainer liveUpdates) {
+            this.liveUpdates = liveUpdates;
+        }
+
+        @Scheduled(fixedDelay = 1_000)
+        void ifNotYet() {
+            if (liveUpdates.isRunning()) {
+                return;
+            }
+            try {
+                liveUpdates.start();
+            } catch (RuntimeException e) {
+                log.warn("Can't listen for live updates yet: {}", e.toString());
+                liveUpdates.stop(); // or the next start would do nothing
+            }
         }
     }
 }

@@ -1,0 +1,185 @@
+# Databases, queue, login and mail server. One copy each: this shows how the services behave, not how to run PostgreSQL
+# or Kafka in production. Their data survives a restart, but not the end of the cluster.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: { name: postgres, labels: { part: store } }
+spec:
+  serviceName: postgres
+  selector: { matchLabels: { app: postgres } }
+  template:
+    metadata: { labels: { app: postgres } }
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      containers:
+        - name: postgres
+          image: postgres:18-alpine
+          # Each copy of a service keeps 10 connections, and an update has old and new copies at the same time.
+          args: ["-c", "max_connections=250"]
+          env:
+            - { name: POSTGRES_PASSWORD, valueFrom: { secretKeyRef: { name: passwords, key: postgres } } }
+            - { name: RESTAURANT_DB_PASSWORD, valueFrom: { secretKeyRef: { name: passwords, key: restaurant } } }
+            - { name: ORDER_DB_PASSWORD, valueFrom: { secretKeyRef: { name: passwords, key: orders } } }
+            - { name: PAYMENT_DB_PASSWORD, valueFrom: { secretKeyRef: { name: passwords, key: payment } } }
+            - { name: DELIVERY_DB_PASSWORD, valueFrom: { secretKeyRef: { name: passwords, key: delivery } } }
+            - { name: NOTIFICATION_DB_PASSWORD, valueFrom: { secretKeyRef: { name: passwords, key: notification } } }
+            - { name: SEARCH_DB_PASSWORD, valueFrom: { secretKeyRef: { name: passwords, key: search } } }
+            - { name: REVIEW_DB_PASSWORD, valueFrom: { secretKeyRef: { name: passwords, key: review } } }
+          ports: [{ name: sql, containerPort: 5432 }]
+          readinessProbe:
+            # -h makes this fail during first-time setup, when PostgreSQL listens only on its socket.
+            exec: { command: [pg_isready, -h, 127.0.0.1, -U, postgres] }
+            periodSeconds: 3
+            timeoutSeconds: 3
+          resources: { requests: { cpu: 100m, memory: 256Mi }, limits: { memory: 768Mi } }
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/postgresql }
+            - { name: init, mountPath: /docker-entrypoint-initdb.d }
+      volumes: [{ name: init, configMap: { name: postgres-init } }]
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec: { accessModes: [ReadWriteOnce], resources: { requests: { storage: 2Gi } } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: postgres, labels: { part: store } }
+spec: { selector: { app: postgres }, ports: [{ port: 5432, targetPort: sql }] }
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: { name: redis, labels: { part: store } }
+spec:
+  serviceName: redis
+  selector: { matchLabels: { app: redis } }
+  template:
+    metadata: { labels: { app: redis } }
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      containers:
+        - name: redis
+          image: redis:8-alpine
+          args: [redis-server, --appendonly, "yes"]
+          ports: [{ name: redis, containerPort: 6379 }]
+          readinessProbe: { exec: { command: [redis-cli, ping] }, periodSeconds: 3, timeoutSeconds: 3 }
+          resources: { requests: { cpu: 50m, memory: 32Mi }, limits: { memory: 128Mi } }
+          volumeMounts: [{ name: data, mountPath: /data }]
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec: { accessModes: [ReadWriteOnce], resources: { requests: { storage: 256Mi } } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: redis, labels: { part: store } }
+spec: { selector: { app: redis }, ports: [{ port: 6379, targetPort: redis }] }
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: { name: kafka, labels: { part: store } }
+spec:
+  serviceName: kafka
+  selector: { matchLabels: { app: kafka } }
+  template:
+    metadata: { labels: { app: kafka } }
+    spec:
+      enableServiceLinks: false # KAFKA_PORT would be read as a setting
+      automountServiceAccountToken: false
+      securityContext: { fsGroup: 1000 }
+      containers:
+        - name: kafka
+          image: apache/kafka:4.1.1
+          env:
+            - { name: KAFKA_HEAP_OPTS, value: "-Xms256m -Xmx384m" }
+            - { name: KAFKA_NODE_ID, value: "1" }
+            - { name: KAFKA_PROCESS_ROLES, value: "broker,controller" }
+            - { name: KAFKA_CONTROLLER_QUORUM_VOTERS, value: "1@localhost:9093" }
+            - { name: KAFKA_CONTROLLER_LISTENER_NAMES, value: "CONTROLLER" }
+            # HOST is for "kubectl port-forward": it tells the client to come back to localhost.
+            - { name: KAFKA_LISTENERS, value: "INTERNAL://:9092,HOST://:9094,CONTROLLER://:9093" }
+            - { name: KAFKA_ADVERTISED_LISTENERS, value: "INTERNAL://kafka:9092,HOST://localhost:9094" }
+            - { name: KAFKA_INTER_BROKER_LISTENER_NAME, value: "INTERNAL" }
+            - { name: KAFKA_LISTENER_SECURITY_PROTOCOL_MAP, value: "INTERNAL:PLAINTEXT,HOST:PLAINTEXT,CONTROLLER:PLAINTEXT" }
+            - { name: KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR, value: "1" }
+            - { name: KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR, value: "1" }
+            - { name: KAFKA_TRANSACTION_STATE_LOG_MIN_ISR, value: "1" }
+            - { name: KAFKA_AUTO_CREATE_TOPICS_ENABLE, value: "false" }
+            - { name: KAFKA_LOG_DIRS, value: "/var/lib/kafka/data" }
+          ports: [{ name: kafka, containerPort: 9092 }, { name: host, containerPort: 9094 }]
+          readinessProbe: { tcpSocket: { port: kafka }, periodSeconds: 3 }
+          resources: { requests: { cpu: 100m, memory: 512Mi }, limits: { memory: 768Mi } }
+          volumeMounts: [{ name: data, mountPath: /var/lib/kafka/data }]
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec: { accessModes: [ReadWriteOnce], resources: { requests: { storage: 2Gi } } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: kafka, labels: { part: store } }
+spec: { selector: { app: kafka }, ports: [{ name: kafka, port: 9092, targetPort: kafka }, { name: host, port: 9094, targetPort: host }] }
+---
+# Its data is on a volume too: a new Keycloak would sign with new keys, and everyone would be logged out.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: { name: keycloak, labels: { part: store } }
+spec:
+  serviceName: keycloak
+  selector: { matchLabels: { app: keycloak } }
+  template:
+    metadata: { labels: { app: keycloak } }
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      securityContext: { fsGroup: 1000 }
+      containers:
+        - name: keycloak
+          image: keycloak/keycloak:26.4
+          args: [start-dev, --import-realm]
+          env:
+            - { name: KC_BOOTSTRAP_ADMIN_USERNAME, value: "admin" }
+            - { name: KC_BOOTSTRAP_ADMIN_PASSWORD, valueFrom: { secretKeyRef: { name: passwords, key: keycloak-admin } } }
+            - { name: KC_HOSTNAME, value: "http://localhost:8180" }
+            - { name: KC_HOSTNAME_BACKCHANNEL_DYNAMIC, value: "true" }
+            - { name: KC_HEALTH_ENABLED, value: "true" }
+            - { name: JAVA_OPTS_KC_HEAP, value: "-Xms128m -Xmx512m" }
+          ports: [{ name: http, containerPort: 8080 }, { name: health, containerPort: 9000 }]
+          readinessProbe: { httpGet: { path: /health/ready, port: health }, periodSeconds: 5, timeoutSeconds: 3 }
+          resources: { requests: { cpu: 100m, memory: 600Mi }, limits: { memory: 1Gi } }
+          volumeMounts:
+            - { name: data, mountPath: /opt/keycloak/data/h2 }
+            - { name: realm, mountPath: /opt/keycloak/data/import }
+      volumes: [{ name: realm, configMap: { name: keycloak-realm } }]
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec: { accessModes: [ReadWriteOnce], resources: { requests: { storage: 256Mi } } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: keycloak, labels: { part: store } }
+spec: { type: NodePort, selector: { app: keycloak }, ports: [{ port: 8080, targetPort: http, nodePort: 30180 }] }
+---
+# Takes every mail and shows it at http://localhost:8025. Nothing leaves the cluster, and a restart forgets them.
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: mailpit, labels: { part: store } }
+spec:
+  selector: { matchLabels: { app: mailpit } }
+  template:
+    metadata: { labels: { app: mailpit } }
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      containers:
+        - name: mailpit
+          image: axllent/mailpit:v1.35.1
+          env:
+            - { name: MP_MAX_MESSAGES, value: "5000" }
+            - { name: MP_ENABLE_CHAOS, value: "true" }
+            - { name: MP_DISABLE_VERSION_CHECK, value: "true" }
+          ports: [{ name: smtp, containerPort: 1025 }, { name: web, containerPort: 8025 }]
+          readinessProbe: { httpGet: { path: /readyz, port: web }, periodSeconds: 3 }
+          resources: { requests: { cpu: 10m, memory: 32Mi }, limits: { memory: 64Mi } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: mailpit, labels: { part: store } }
+spec: { type: NodePort, selector: { app: mailpit }, ports: [{ name: smtp, port: 1025, targetPort: smtp }, { name: web, port: 8025, targetPort: web, nodePort: 30025 }] }

@@ -1,0 +1,31 @@
+# Local development only: the passwords here are the same demo values as in docker-compose.yml.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: drop
+resources:
+  - namespace.yaml
+  - stores.yaml
+  - services.yaml
+  - ../infra
+secretGenerator:
+  - name: passwords
+    literals:
+      - postgres=postgres
+      - keycloak-admin=admin
+      - restaurant=restaurant
+      - orders=orders
+      - payment=payment
+      - delivery=delivery
+      - notification=notification
+      - search=search
+      - review=review
+configMapGenerator:
+  - name: common
+    literals:
+      # Tokens name the address the browser uses. Services fetch the keys inside the cluster.
+      - JWT_ISSUER=http://localhost:8180/realms/drop
+      - JWT_JWK_SET_URI=http://keycloak:8080/realms/drop/protocol/openid-connect/certs
+      - KAFKA_SERVERS=kafka:9092
+patches:
+  - path: every-service.yaml
+    target: { kind: Deployment, labelSelector: part=service }
