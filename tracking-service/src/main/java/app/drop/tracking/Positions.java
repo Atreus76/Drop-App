@@ -52,12 +52,28 @@ class Positions {
         return Optional.of(new Position(points.getFirst().getY(), points.getFirst().getX(), Instant.ofEpochMilli(seen.longValue())));
     }
 
-    /** Drivers within 10 km who gave a sign of life, nearest first. */
+    /**
+     * The {@code limit} nearest drivers within 10 km who gave a sign of life, nearest first. Redis does not know who is
+     * silent, so the silent ones take places in its answer. If that leaves too few, we look at more.
+     */
     List<UUID> nearest(double lat, double lng, int limit) {
+        var wanted = Math.clamp(limit, 1, MOST);
+        for (var look = wanted; ; look = Math.min(look * 4, MOST)) {
+            var ids = inOrder(lat, lng, look);
+            var alive = alive(ids);
+            if (alive.size() >= wanted || ids.size() < look || look == MOST) {
+                return alive.stream().limit(wanted).toList();
+            }
+        }
+    }
+
+    private List<String> inOrder(double lat, double lng, int count) {
         var found = redis.opsForGeo().search(POSITIONS, GeoReference.fromCoordinate(lng, lat), NEAR,
-                GeoSearchCommandArgs.newGeoSearchArgs().sortAscending().limit(Math.clamp(limit, 1, MOST)));
-        var ids = found == null ? List.<String>of()
-                : found.getContent().stream().map(r -> r.getContent().getName()).toList();
+                GeoSearchCommandArgs.newGeoSearchArgs().sortAscending().limit(count));
+        return found == null ? List.of() : found.getContent().stream().map(r -> r.getContent().getName()).toList();
+    }
+
+    private List<UUID> alive(List<String> ids) {
         if (ids.isEmpty()) {
             return List.of();
         }

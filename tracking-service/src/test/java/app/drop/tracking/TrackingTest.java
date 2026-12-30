@@ -16,6 +16,7 @@ import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.geo.Point;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.testcontainers.containers.GenericContainer;
@@ -167,9 +168,25 @@ class TrackingTest {
         report(otherCity, 10.77, 106.70);
         store.opsForZSet().add("seen", silent.toString(), System.currentTimeMillis() - 31_000);
 
+        assertThat(nearest(100)).containsExactly(near, far);
+        assertThat(nearest(1)).containsExactly(near);
+    }
+
+    @Test
+    void manySilentDriversDoNotHideTheFreeOneBehindThem() throws Exception {
+        for (int i = 0; i < 150; i++) {
+            var silent = UUID.randomUUID().toString();
+            store.opsForGeo().add("positions", new Point(LNG, LAT), silent);
+            store.opsForZSet().add("seen", silent, System.currentTimeMillis() - 31_000);
+        }
+        report(driver, LAT + 0.02, LNG);
+        assertThat(nearest(100)).containsExactly(driver);
+    }
+
+    private UUID[] nearest(int limit) throws Exception {
         var reply = http.send(HttpRequest.newBuilder(URI.create("http://localhost:" + second
-                + "/internal/nearest-drivers?lat=" + LAT + "&lng=" + LNG)).build(), BodyHandlers.ofString());
-        assertThat(json.readValue(reply.body(), UUID[].class)).containsExactly(near, far);
+                + "/internal/nearest-drivers?lat=" + LAT + "&lng=" + LNG + "&limit=" + limit)).build(), BodyHandlers.ofString());
+        return json.readValue(reply.body(), UUID[].class);
     }
 
     @Test
