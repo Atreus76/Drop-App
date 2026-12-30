@@ -32,7 +32,7 @@ remove the old one in a later update. Taking an update back does not take back i
 | Every other service replaced in turn, the gateway twice | 7,272 | 0 | all delivered |
 | Seven services killed without warning, then an order-service that cannot start | 6,918 | 59 | all delivered |
 
-The 59 were the 14 seconds of restaurant-service, when it had one copy. Each delivered order had one hold and one charge.
+The 59 were the 14 seconds of restaurant-service, when it had one copy. With two, the same kill made none of 717 requests fail. Each delivered order had one hold and one charge.
 
 **Found on the way.** tracking-service stopped when Redis needed more than a second to answer during the start. It now tries again.
 
