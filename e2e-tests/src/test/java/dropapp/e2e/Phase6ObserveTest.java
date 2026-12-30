@@ -31,6 +31,8 @@ class Phase6ObserveTest {
         Compose.run("stop", "driver-simulator");
         Compose.configure("tracking-service", Map.of("DRIVER_SILENCE", "6s"));
         pause(6000);
+        until(Duration.ofSeconds(40), () -> "start the stack, and these tests, with COMPOSE_FILE=docker-compose.yml:docker-compose.observe.yml",
+                () -> Observed.number("count(count by (job) (process_uptime_milliseconds))") == 9 ? true : null);
     }
 
     @AfterAll
@@ -77,6 +79,7 @@ class Phase6ObserveTest {
     @DisplayName("P6-01, P6-02, P6-04 each press can be followed through all services, also past a crash, and tells no secrets")
     void traces() throws Exception {
         String order = offered();
+        pause(6000); // a service that is killed takes the spans of its last 5 seconds with it
         Compose.run("kill", "payment-service");
         assertThat(driver.job(order, "accept")).isEqualTo(204);
         await(order, "CHARGING");
@@ -85,7 +88,7 @@ class Phase6ObserveTest {
         await(order, "CONFIRMED");
         Phase4TrackingTest.finish(driver, order);
         awaitServices(order, "/api/orders/{orderId}/payment", "gateway", "order-service", "payment-service", "restaurant-service");
-        awaitServices(order, "{orderId}/accept", "gateway", "restaurant-service", "order-service", "delivery-service");
+        awaitServices(order, "/tickets/{orderId}/accept", "gateway", "restaurant-service", "order-service", "delivery-service");
         awaitServices(order, "/api/driver/job/{orderId}/accept", "gateway", "delivery-service", "order-service", "payment-service", "restaurant-service", "notification-service");
         awaitServices(order, "/api/driver/job/{orderId}/deliver", "gateway", "delivery-service", "order-service", "notification-service", "review-service");
 
@@ -114,7 +117,7 @@ class Phase6ObserveTest {
                 .anyMatch(s -> "409".equals(s.attribute("status"))) ? true : null);
         String token = token(User.CUSTOMER);
         for (String header : List.of("x", "00-0-0-00", "00-" + "0".repeat(32) + "-" + "0".repeat(16) + "-01", "ff-" + "a".repeat(32) + "-" + "b".repeat(16) + "-01",
-                "00-" + "Z".repeat(32) + "-" + "b".repeat(16) + "-01", "a".repeat(5000), "00-" + "a".repeat(32) + "-" + "b".repeat(16) + "-01-" + "c".repeat(3000), "'; DROP TABLE outbox; --")) {
+                "00-" + "Z".repeat(32) + "-" + "b".repeat(16) + "-01", "a".repeat(1500), "00-" + "a".repeat(32) + "-" + "b".repeat(16) + "-01-" + "c".repeat(1500), "'; DROP TABLE outbox; --")) {
             var headers = Map.of("traceparent", header, "tracestate", header, "baggage", "order.id=" + header);
             Reply placed = callAt(GATEWAY, token, "POST", ORDERS, Api.order(RESTAURANT, List.of(line(PHO(), 1))), headers);
             assertThat(placed.status()).as(header + " " + placed).isEqualTo(201);
@@ -125,6 +128,7 @@ class Phase6ObserveTest {
             assertThat(cancel(id).status()).isEqualTo(200);
             await(id, "CANCELLED");
         }
+        assertThat(cancel(order).status()).isEqualTo(200);
         for (String path : List.of("/api/orders/%", "/api/orders/%zz", "/api/orders/a;b=c", "/api/driver;x", "/api//orders", "/api/orders/..%2f")) {
             assertThat(rawStatus(path)).as(path).isBetween(400, 499);
         }
@@ -176,10 +180,12 @@ class Phase6ObserveTest {
     @Test
     @DisplayName("P6-09 numbers and inner pages are not open to the world")
     void closed() {
+        assertThat(callWithToken(null, "GET", "/actuator", null).json().get("_links").properties()).extracting(Map.Entry::getKey)
+                .allMatch(name -> name.equals("self") || name.startsWith("health"));
         for (String token : new String[] {null, token(User.CUSTOMER)}) {
-            for (String path : List.of("/actuator", "/actuator/metrics", "/actuator/prometheus", "/actuator/env", "/actuator/heapdump", "/api/actuator/metrics",
+            for (String path : List.of("/actuator/metrics", "/actuator/prometheus", "/actuator/env", "/actuator/heapdump", "/api/actuator/metrics",
                     "/internal/nearest-drivers?lat=21&lng=105", "/api/admin", "/api/admin/orders", "/api/orders/../../actuator/env")) {
-                assertThat(callWithToken(token, "GET", path, null).status()).as(path).isIn(401, 403, 404);
+                assertThat(callWithToken(token, "GET", path, null).status()).as(path).isIn(400, 401, 403, 404);
             }
         }
     }

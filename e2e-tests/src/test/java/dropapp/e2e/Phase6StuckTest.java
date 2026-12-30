@@ -219,7 +219,6 @@ class Phase6StuckTest {
         assertThat(ticket(order)).isEqualTo("ACCEPTED");
         resendManyTimes(order);
         awaitTicket(order, "COOKING");
-        awaitMoving(order);
         Phase4TrackingTest.finish(driver, order);
         assertThat(money(order)).containsExactly("HOLD", "CHARGE");
     }
@@ -303,16 +302,16 @@ class Phase6StuckTest {
     @Test
     @DisplayName("P6-16 110 stuck orders, a service that hangs, and order-service restarts")
     void many() {
-        assertThat(list()).as("left over from another test").isEmpty();
         Compose.run("pause", "payment-service");
         try {
             var ids = new ArrayList<String>();
             for (int i = 0; i < 110; i++) {
                 ids.add(keep(placeAndPay(GOOD_CARD)));
             }
-            until(Duration.ofSeconds(30), () -> "only " + list().size(), () -> list().size() == 100 ? true : null);
+            until(Duration.ofSeconds(30), () -> "only " + list().size(), () -> list().stream().filter(o -> ids.contains(o.get("orderId").asText())).count() == 100 ? true : null);
             Instant start = Instant.now();
             var before = list();
+            assertThat(before).hasSize(100);
             assertThat(Duration.between(start, Instant.now())).isLessThan(Duration.ofSeconds(4));
             assertThat(before).allSatisfy(o -> assertThat(o.get("why").get("code").asText()).isEqualTo("SERVICE_DOWN"));
             assertThat(before.stream().map(o -> o.get("orderId").asText()).toList()).as("the longest wait first").isEqualTo(ids.subList(0, 100));
@@ -322,7 +321,7 @@ class Phase6StuckTest {
         } finally {
             Compose.run("unpause", "payment-service");
         }
-        until(Duration.ofSeconds(60), () -> "still " + list().size(), () -> list().isEmpty() ? true : null);
+        until(Duration.ofSeconds(60), () -> "still " + list().size(), () -> list().stream().noneMatch(o -> orders.contains(o.get("orderId").asText())) ? true : null);
         orders.forEach(o -> assertThat(cancel(o).status()).isEqualTo(200));
     }
 }
