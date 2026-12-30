@@ -38,8 +38,9 @@ class Phase3CityTest {
     }
 
     @Test
-    @DisplayName("P3-19, P3-24, P4-20 50 orders, 100 drivers, delivery-service and one copy of tracking-service are killed on the way")
+    @DisplayName("P3-19, P3-24, P4-20, P5-22 50 orders, 100 drivers, two services killed on the way, and all side services down")
     void busyEvening() {
+        Compose.run("kill", "notification-service", "search-service", "review-service", "mailpit");
         var orders = new ArrayList<String>();
         for (int i = 0; i < 50; i++) {
             orders.add(placeAndPay(GOOD_CARD));
@@ -62,5 +63,8 @@ class Phase3CityTest {
         checkMoney(orders);
         Driver.checkNobodyIsStuck();
         assertThat(List.copyOf(ready)).hasSize(50);
+        Compose.run("start", "mailpit", "notification-service", "search-service", "review-service");
+        orders.forEach(o -> Mails.await(o, "confirmed", "on_the_way", "delivered"));
+        orders.forEach(Phase5SideServicesTest::awaitReviewable);
     }
 }

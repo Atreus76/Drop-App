@@ -262,6 +262,7 @@ The cases for search and reviews are therefore the tester's reading and follow t
 | P5-23 | Postgres, Kafka and Redis restart together several times, also under new addresses | Every service still answers and catches up | Tester | check |
 | P5-24 | Keycloak, which knows the mail addresses, is down when a mail is due | The mail waits and goes out later, once | Tester | auto |
 | P5-25 | All tests of phase 0 to 4 again | Same results | Plan | auto |
+| P5-26 | A menu with 200 dishes of the largest size | The 201st is refused; other orders are not held up; search follows | Tester | auto |
 | W5-01 | In the browser: search, open the restaurant, order | Works, also on a phone | Tester | auto |
 | W5-02 | In the browser: review a delivered order | The stars and the text appear at the restaurant; a script in the text does not run | Tester | auto |
 | W5-03 | Each side service is down while a customer orders in the browser | The order works; no script error and no endless waiting | Plan | auto |
