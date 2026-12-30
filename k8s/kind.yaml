@@ -1,0 +1,11 @@
+# The local cluster: one node, itself a Docker container. The pages have the same addresses as with Docker Compose,
+# so only one of the two can run at a time.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: drop
+nodes:
+  - role: control-plane
+    extraPortMappings:
+      - { listenAddress: 127.0.0.1, hostPort: 8080, containerPort: 30080 } # the app
+      - { listenAddress: 127.0.0.1, hostPort: 8180, containerPort: 30180 } # Keycloak
+      - { listenAddress: 127.0.0.1, hostPort: 8025, containerPort: 30025 } # mails

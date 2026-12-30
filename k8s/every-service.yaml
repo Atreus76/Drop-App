@@ -1,0 +1,46 @@
+# Added to each Java service. This is what makes an update invisible to customers:
+#  1. A new copy starts beside the old one, and gets requests only when it says that it is ready.
+#  2. The old copy is taken off the list. It goes on for 5 seconds, until everyone has heard of that.
+#  3. Then it is told to stop. It finishes what it is doing and leaves Kafka, and its partitions go to the others.
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: any }
+spec:
+  revisionHistoryLimit: 3
+  minReadySeconds: 5
+  progressDeadlineSeconds: 360 # then the update counts as failed; the old copies keep running
+  strategy:
+    rollingUpdate: { maxSurge: 1, maxUnavailable: 0 }
+  template:
+    spec:
+      terminationGracePeriodSeconds: 45
+      # Kubernetes would add variables like KAFKA_PORT and REDIS_PORT for each Service, and those mean something else to us.
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      securityContext: { runAsNonRoot: true, runAsUser: 1000, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: app
+          envFrom: [{ configMapRef: { name: common } }]
+          ports: [{ name: http, containerPort: 8080 }]
+          # Java starts slowly when all services start at once. Until this one succeeds, the other two wait.
+          startupProbe:
+            httpGet: { path: /actuator/health/readiness, port: http }
+            periodSeconds: 3
+            timeoutSeconds: 3
+            failureThreshold: 100
+          readinessProbe:
+            httpGet: { path: /actuator/health/readiness, port: http }
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet: { path: /actuator/health/liveness, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          lifecycle: { preStop: { sleep: { seconds: 5 } } }
+          resources:
+            requests: { cpu: 50m, memory: 400Mi }
+            limits: { memory: 640Mi } # no limit for the CPU: it would only make every start slower
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          volumeMounts: [{ name: tmp, mountPath: /tmp }]
+      volumes: [{ name: tmp, emptyDir: {} }]

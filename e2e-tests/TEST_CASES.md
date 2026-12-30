@@ -181,6 +181,7 @@ container and play the drivers themselves.
 | P3-24 | 100 simulated drivers, 50 orders within a few seconds, everything accepted | All DELIVERED; the money check below holds; all drivers end AVAILABLE | Plan | auto |
 | P3-25 | All failure tests of phase 2 again, with the driver step in between | Same results | Plan | auto |
 | P3-26 | Postgres and Kafka restart together, 12 times | Every service still answers (D9: they froze on virtual threads) | Tester | check |
+| P3-27 | 120 drivers next to the restaurant go home; one free driver is 3 km away | The free driver gets the offer and delivers (D18: the search saw only the 100 nearest, all silent, and gave up) | Tester | auto |
 | W3-01 | In the browser: the customer follows an order until it is delivered | Shows the driver's name, the pick-up and the delivery without a reload | Plan | auto |
 | W3-02 | A customer opens the driver page | Told that it is for drivers; no link to it | Tester | auto |
 
@@ -337,6 +338,13 @@ Names, ports and the kind of cluster follow the implementer's contract.
 | P7-18 | The failure tests of the plan, on the cluster | Same results as with Docker Compose | Plan | auto |
 | P7-19 | Docker Compose still works, with all tests of phase 0 to 6 | Same results | Plan | auto |
 | P7-20 | Remove everything as described | Nothing of the platform remains | Tester | check |
+
+Tools: `k8s/keep-ordering.cjs <seconds> [orders per second]` places orders without a break while someone changes the
+cluster. It counts every request that fails, and then checks that each order was delivered, charged once, and got its
+three mails. It needs the simulated drivers: 100 of them can deliver 2 to 3 orders a second. Do not change the number of
+drivers during a run: a driver who disappears keeps the order.
+
+For P7-19 on the cluster address, leave out W5-03 and W6-01, which stop Compose services.
 
 ## Later phases
 

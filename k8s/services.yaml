@@ -1,0 +1,261 @@
+# The Java services. What they all have in common is in every-service.yaml.
+# The image tag "local" is a placeholder: deploy.sh puts the ID of the image there.
+---
+# Two copies, so that one can crash and customers do not notice.
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: gateway, labels: { app: gateway, part: service } }
+spec:
+  replicas: 2
+  selector: { matchLabels: { app: gateway } }
+  template:
+    metadata: { labels: { app: gateway } }
+    spec:
+      containers:
+        - name: app
+          image: drop-app-gateway:local
+          env:
+            - { name: RESTAURANT_SERVICE_URL, value: "http://restaurant-service:8080" }
+            - { name: ORDER_SERVICE_URL, value: "http://order-service:8080" }
+            - { name: PAYMENT_SERVICE_URL, value: "http://payment-service:8080" }
+            - { name: DELIVERY_SERVICE_URL, value: "http://delivery-service:8080" }
+            - { name: TRACKING_SERVICE_URL, value: "http://tracking-service:8080" }
+            - { name: TRACKING_SERVICE_WS_URL, value: "ws://tracking-service:8080" }
+            - { name: NOTIFICATION_SERVICE_URL, value: "http://notification-service:8080" }
+            - { name: SEARCH_SERVICE_URL, value: "http://search-service:8080" }
+            - { name: REVIEW_SERVICE_URL, value: "http://review-service:8080" }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: gateway, labels: { app: gateway, part: service } }
+spec:
+  selector: { app: gateway }
+  type: NodePort
+  ports: [{ port: 8080, targetPort: http, nodePort: 30080 }]
+---
+# Two copies, for the same reason. They share the work through the database and Kafka.
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: order-service, labels: { app: order-service, part: service } }
+spec:
+  replicas: 2
+  selector: { matchLabels: { app: order-service } }
+  template:
+    metadata: { labels: { app: order-service } }
+    spec:
+      containers:
+        - name: app
+          image: drop-app-order-service:local
+          env:
+            - { name: DB_URL, value: "jdbc:postgresql://postgres:5432/orders" }
+            - { name: DB_USER, value: "orders" }
+            - { name: DB_PASSWORD, valueFrom: { secretKeyRef: { name: passwords, key: orders } } }
+            - { name: RESTAURANT_SERVICE_URL, value: "http://restaurant-service:8080" }
+            - { name: PAYMENT_SERVICE_URL, value: "http://payment-service:8080" }
+            - { name: DELIVERY_SERVICE_URL, value: "http://delivery-service:8080" }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: order-service, labels: { app: order-service, part: service } }
+spec:
+  selector: { app: order-service }
+  ports: [{ port: 8080, targetPort: http }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: restaurant-service, labels: { app: restaurant-service, part: service } }
+spec:
+  replicas: 2
+  selector: { matchLabels: { app: restaurant-service } }
+  template:
+    metadata: { labels: { app: restaurant-service } }
+    spec:
+      containers:
+        - name: app
+          image: drop-app-restaurant-service:local
+          env:
+            - { name: SPRING_PROFILES_ACTIVE, value: "demo" }
+            - { name: DB_URL, value: "jdbc:postgresql://postgres:5432/restaurant" }
+            - { name: DB_USER, value: "restaurant" }
+            - { name: DB_PASSWORD, valueFrom: { secretKeyRef: { name: passwords, key: restaurant } } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: restaurant-service, labels: { app: restaurant-service, part: service } }
+spec:
+  selector: { app: restaurant-service }
+  ports: [{ port: 8080, targetPort: http }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: payment-service, labels: { app: payment-service, part: service } }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: payment-service } }
+  template:
+    metadata: { labels: { app: payment-service } }
+    spec:
+      containers:
+        - name: app
+          image: drop-app-payment-service:local
+          env:
+            - { name: DB_URL, value: "jdbc:postgresql://postgres:5432/payment" }
+            - { name: DB_USER, value: "payment" }
+            - { name: DB_PASSWORD, valueFrom: { secretKeyRef: { name: passwords, key: payment } } }
+            - { name: STRIPE_SECRET_KEY, valueFrom: { secretKeyRef: { name: stripe, key: key, optional: true } } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: payment-service, labels: { app: payment-service, part: service } }
+spec:
+  selector: { app: payment-service }
+  ports: [{ port: 8080, targetPort: http }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: delivery-service, labels: { app: delivery-service, part: service } }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: delivery-service } }
+  template:
+    metadata: { labels: { app: delivery-service } }
+    spec:
+      containers:
+        - name: app
+          image: drop-app-delivery-service:local
+          env:
+            - { name: DB_URL, value: "jdbc:postgresql://postgres:5432/delivery" }
+            - { name: DB_USER, value: "delivery" }
+            - { name: DB_PASSWORD, valueFrom: { secretKeyRef: { name: passwords, key: delivery } } }
+            - { name: TRACKING_SERVICE_URL, value: "http://tracking-service:8080" }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: delivery-service, labels: { app: delivery-service, part: service } }
+spec:
+  selector: { app: delivery-service }
+  ports: [{ port: 8080, targetPort: http }]
+---
+# Two copies, as in phase 4: Redis passes each position to the copy that has the customer's connection.
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: tracking-service, labels: { app: tracking-service, part: service } }
+spec:
+  replicas: 2
+  selector: { matchLabels: { app: tracking-service } }
+  template:
+    metadata: { labels: { app: tracking-service } }
+    spec:
+      containers:
+        - name: app
+          image: drop-app-tracking-service:local
+          env:
+            - { name: REDIS_HOST, value: "redis" }
+            - { name: REDIS_PORT, value: "6379" }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: tracking-service, labels: { app: tracking-service, part: service } }
+spec:
+  selector: { app: tracking-service }
+  ports: [{ port: 8080, targetPort: http }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: notification-service, labels: { app: notification-service, part: service } }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: notification-service } }
+  template:
+    metadata: { labels: { app: notification-service } }
+    spec:
+      containers:
+        - name: app
+          image: drop-app-notification-service:local
+          env:
+            - { name: DB_URL, value: "jdbc:postgresql://postgres:5432/notification" }
+            - { name: DB_USER, value: "notification" }
+            - { name: DB_PASSWORD, valueFrom: { secretKeyRef: { name: passwords, key: notification } } }
+            - { name: KEYCLOAK_URL, value: "http://keycloak:8080" }
+            - { name: MAIL_HOST, value: "mailpit" }
+            - { name: MAIL_PORT, value: "1025" }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: notification-service, labels: { app: notification-service, part: service } }
+spec:
+  selector: { app: notification-service }
+  ports: [{ port: 8080, targetPort: http }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: search-service, labels: { app: search-service, part: service } }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: search-service } }
+  template:
+    metadata: { labels: { app: search-service } }
+    spec:
+      containers:
+        - name: app
+          image: drop-app-search-service:local
+          env:
+            - { name: DB_URL, value: "jdbc:postgresql://postgres:5432/search" }
+            - { name: DB_USER, value: "search" }
+            - { name: DB_PASSWORD, valueFrom: { secretKeyRef: { name: passwords, key: search } } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: search-service, labels: { app: search-service, part: service } }
+spec:
+  selector: { app: search-service }
+  ports: [{ port: 8080, targetPort: http }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: review-service, labels: { app: review-service, part: service } }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: review-service } }
+  template:
+    metadata: { labels: { app: review-service } }
+    spec:
+      containers:
+        - name: app
+          image: drop-app-review-service:local
+          env:
+            - { name: DB_URL, value: "jdbc:postgresql://postgres:5432/review" }
+            - { name: DB_USER, value: "review" }
+            - { name: DB_PASSWORD, valueFrom: { secretKeyRef: { name: passwords, key: review } } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: review-service, labels: { app: review-service, part: service } }
+spec:
+  selector: { app: review-service }
+  ports: [{ port: 8080, targetPort: http }]
+---
+# Fake drivers. Never two copies at once: both would play the same drivers.
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: driver-simulator, labels: { app: driver-simulator, part: simulator } }
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: driver-simulator } }
+  template:
+    metadata: { labels: { app: driver-simulator } }
+    spec:
+      terminationGracePeriodSeconds: 5
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      securityContext: { runAsNonRoot: true, runAsUser: 1000, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: app
+          image: drop-app-driver-simulator:local
+          env:
+            - { name: GATEWAY_URL, value: "http://gateway:8080" }
+            - { name: TOKEN_URL, value: "http://keycloak:8080/realms/drop/protocol/openid-connect/token" }
+            - { name: DRIVERS, value: "100" }
+          resources: { requests: { cpu: 50m, memory: 100Mi }, limits: { memory: 256Mi } }
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
