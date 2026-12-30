@@ -339,6 +339,13 @@ Names, ports and the kind of cluster follow the implementer's contract.
 | P7-19 | Docker Compose still works, with all tests of phase 0 to 6 | Same results | Plan | auto |
 | P7-20 | Remove everything as described | Nothing of the platform remains | Tester | check |
 
+Tools: `k8s/keep-ordering.cjs <seconds> [orders per second]` places orders without a break while someone changes the
+cluster. It counts every request that fails, and then checks that each order was delivered, charged once, and got its
+three mails. It needs the simulated drivers: 100 of them can deliver 2 to 3 orders a second. Do not change the number of
+drivers during a run: a driver who disappears keeps the order.
+
+For P7-19 on the cluster address, leave out W5-03 and W6-01, which stop Compose services.
+
 ## Later phases
 
 None. Phase 7 is the last one in the plan.

@@ -46,6 +46,7 @@ async function call(user, method, path, body, expected = [200]) {
     problem = r.status;
   } catch (e) { problem = e.cause?.code ?? e.name; }
   failures.push(`${now()} ${method} ${path.replace(/[0-9a-f-]{36}/g, '…')} ${problem}`);
+  console.log('FAILED', failures.at(-1));
   return null;
 }
 
@@ -78,7 +79,7 @@ async function order(n) {
   const first = await Promise.all([call(null, 'GET', '/api/restaurants'), call(null, 'GET', '/api/search?q=pho'), call(null, 'GET', '/api/ratings'),
     call(null, 'GET', `/api/restaurants/${MINE}/menu`), call(null, 'GET', '/')]);
   if (!first[3]) return;
-  // The same key for every try, as the page does; a try that failed may still have placed the order.
+  // Not repeated: a try without an answer counts as failed, and may leave an order that nobody pays.
   const placed = await call('customer1', 'POST', '/api/orders', { restaurantId: MINE, deliveryAddress: 'Update test', items: [{ menuItemId: PHO, quantity: 1 }] }, [201]);
   if (!placed) return;
   const o = { id: placed.json.id, start: Date.now(), status: 'PLACED' };
@@ -86,14 +87,15 @@ async function order(n) {
   while (!await call('customer1', 'POST', `/api/orders/${o.id}/payment`, { paymentMethod: 'pm_card_visa' }, [202, 409])) await sleep(1000);
   const look = async () => { const r = await call('customer1', 'GET', `/api/orders/${o.id}`); if (r) o.status = r.json.status; };
   const press = async (what) => (await call('owner1', 'POST', `/api/restaurants/${MINE}/tickets/${o.id}/${what}`, null, [204, 404, 409]))?.status === 204;
-  let step = 'accept';
-  while (!['DELIVERED', 'CANCELLED'].includes(o.status) && Date.now() - o.start < 600_000) {
+  let ready = false;
+  while (!['DELIVERED', 'CANCELLED'].includes(o.status) && Date.now() - o.start < 240_000) {
     await sleep(1000);
     await look();
-    if (step === 'accept' && o.status === 'WAITING_RESTAURANT' && await press('accept')) step = 'ready';
-    else if (step === 'ready' && o.status === 'CONFIRMED') {
+    // By the state of the order alone: the reply to a press may be lost although the press counted.
+    if (o.status === 'WAITING_RESTAURANT') await press('accept');
+    else if (!ready && o.status === 'CONFIRMED') {
       if (n % 4 === 0 && !o.followed) { o.followed = follow(o.id, () => ['DELIVERED', 'CANCELLED'].includes(o.status)); }
-      if (await press('ready')) step = null;
+      ready = await press('ready');
     }
   }
   o.took = Date.now() - o.start;
@@ -112,7 +114,7 @@ async function order(n) {
     if (o.status !== 'DELIVERED' || kinds !== 'HOLD,CHARGE') wrong.push(`${o.id} ${o.status} ${kinds}`);
   }
   if (CHECK_MAILS) {
-    for (const o of orders) {
+    for (const o of orders.filter((x) => x.status === 'DELIVERED')) {
       let kinds;
       for (let i = 0; i < 30 && kinds !== 'confirmed,delivered,on_the_way'; i++) {
         if (i) await sleep(1000);
@@ -129,6 +131,5 @@ async function order(n) {
   console.log(JSON.stringify({ orders: orders.length, wrong: wrong.length, requests, failed: failures.length, slowestRequestMs: slowest,
     orderSeconds: { typical: took[took.length >> 1] / 1000, longest: took.at(-1) / 1000 }, live }));
   wrong.slice(0, 20).forEach((w) => console.log('WRONG', w));
-  failures.slice(0, 40).forEach((f) => console.log('FAILED', f));
   process.exit(wrong.length || failures.length ? 1 : 0);
 })();
