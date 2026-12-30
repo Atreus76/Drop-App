@@ -237,7 +237,7 @@ The cases for search and reviews are therefore the tester's reading and follow t
 
 | ID | Case | Expected | Source | How |
 |---|---|---|---|---|
-| P5-01 | An order is confirmed, then delivered; another is cancelled | The right customer gets one message for each, with the right order, amount and reason | Plan | auto |
+| P5-01 | An order is confirmed, picked up and delivered; another is cancelled | The right customer gets one mail for each, in that sequence, with the right order, amount and reason | Plan | auto |
 | P5-02 | **notification-service is down** while orders are placed, delivered and cancelled | Orders are not affected; every message goes out after it returns, once | Plan | auto |
 | P5-03 | **The mail server is slow, or does not answer** | No order takes longer; the messages go out later | Plan | auto |
 | P5-04 | The mail server refuses for a while, then works | Tried again; one message in the end | Plan | auto |
@@ -246,7 +246,7 @@ The cases for search and reviews are therefore the tester's reading and follow t
 | P5-07 | Every event arrives twice, also with a restart in between | One message each | Plan | auto |
 | P5-08 | Names and dishes with accents, HTML or line breaks | Shown as text; no extra header and no script in the mail | Tester | auto |
 | P5-09 | A customer asks for the messages of another, if they can be read in the app | Refused | Tester | auto |
-| P5-10 | Search for a dish and for a restaurant, with and without accents, in capitals, in part | Found: "pho" finds "Phở" | Tester | auto |
+| P5-10 | Search for a dish and for a restaurant, with and without accents, in capitals, in part, with a small typo | Found: "pho" finds "Phở" | Tester | auto |
 | P5-11 | A dish is added, renamed, priced anew, taken off sale or deleted | Search follows within seconds | Tester | auto |
 | P5-12 | Empty, very long, one-letter and special input (`%`, `_`, `'`, `\`, NUL) | A result or a 400, never a 500, and no wildcard effect | Tester | auto |
 | P5-13 | **Search is down** | Menus open and orders are placed; the page says that search is not available | Plan | auto |
@@ -254,13 +254,14 @@ The cases for search and reviews are therefore the tester's reading and follow t
 | P5-15 | Menu events arrive twice, or an old one arrives after a new one | The newest state stays | Tester | auto |
 | P5-16 | A customer reviews a delivered order | Saved; the restaurant's rating follows | Tester | auto |
 | P5-17 | A review before delivery, of a cancelled order, or of someone else's order; by an owner or nobody | Refused | Tester | auto |
-| P5-18 | The same order is reviewed twice, also at the same moment | One review counts | Tester | auto |
+| P5-18 | The same order is reviewed again, also at the same moment | The review is changed; one review counts | Tester | auto |
 | P5-19 | Ratings of 0, 6, 4.5 or none; text too long, blank, or with HTML | 400, or shown as text | Tester | auto |
 | P5-20 | The average of several reviews, also written at the same moment | Exact; no review is lost | Tester | auto |
 | P5-21 | **Reviews are down** | Menus, orders and deliveries go on; an order delivered meanwhile can be reviewed later | Plan | auto |
 | P5-22 | **All side services are down together** during 50 orders with 100 drivers | All DELIVERED; the money and driver checks hold | Plan | auto |
 | P5-23 | Postgres, Kafka and Redis restart together several times, also under new addresses | Every service still answers and catches up | Tester | check |
-| P5-24 | All tests of phase 0 to 4 again | Same results | Plan | auto |
+| P5-24 | Keycloak, which knows the mail addresses, is down when a mail is due | The mail waits and goes out later, once | Tester | auto |
+| P5-25 | All tests of phase 0 to 4 again | Same results | Plan | auto |
 | W5-01 | In the browser: search, open the restaurant, order | Works, also on a phone | Tester | auto |
 | W5-02 | In the browser: review a delivered order | The stars and the text appear at the restaurant; a script in the text does not run | Tester | auto |
 | W5-03 | Each side service is down while a customer orders in the browser | The order works; no script error and no endless waiting | Plan | auto |
