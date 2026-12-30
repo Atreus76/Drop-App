@@ -7,6 +7,7 @@ x-observed: &observed
     MANAGEMENT_OTLP_METRICS_EXPORT_ENABLED: "true"
     MANAGEMENT_OTLP_METRICS_EXPORT_URL: http://prometheus:9090/api/v1/otlp/v1/metrics
     MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: http://jaeger:4318/v1/traces
+    MANAGEMENT_TRACING_SAMPLING_PROBABILITY: ${TRACES:-1} # 0.1 traces one order in ten
 
 services:
   gateway: *observed
@@ -37,7 +38,9 @@ services:
   jaeger:
     image: jaegertracing/jaeger:2.23.0
     restart: unless-stopped
-    mem_limit: 512m
+    mem_limit: 768m
+    # Keeps the newest traces in memory; the normal limit of 100,000 needs more memory than this.
+    command: --set=extensions.jaeger_storage.backends.some_storage.memory.max_traces=20000
     ports:
       - "127.0.0.1:16686:16686"
 
@@ -58,6 +61,19 @@ services:
       - ./infra/grafana/dashboards:/var/lib/grafana/dashboards:ro
     ports:
       - "127.0.0.1:3000:3000"
+
+  # Only runs when asked: see load-test/README.md.
+  load-test:
+    image: grafana/k6:2.4.0
+    profiles: [load-test]
+    mem_limit: 1536m
+    command: run --quiet --log-output=stdout --log-format raw /load-test/orders.js
+    environment:
+      K6_NO_USAGE_REPORT: "true"
+      RATES: ${RATES:-1,2,4,8,16}
+      STEP: ${STEP:-60}
+    volumes:
+      - ./load-test:/load-test:ro
 
 volumes:
   prometheus-data:

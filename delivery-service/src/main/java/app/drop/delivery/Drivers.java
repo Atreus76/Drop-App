@@ -58,6 +58,10 @@ class Drivers {
                 .query(UUID.class).list();
     }
 
+    boolean isAnyoneFree(UUID orderId, List<UUID> nearest) {
+        return !free(orderId, nearest, 1).isEmpty();
+    }
+
     void rememberOffer(UUID orderId, UUID driverId) {
         db.sql("INSERT INTO offer (order_id, driver_id) VALUES (?, ?)").params(orderId, driverId).update();
     }

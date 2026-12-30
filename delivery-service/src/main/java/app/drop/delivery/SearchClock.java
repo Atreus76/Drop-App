@@ -14,15 +14,19 @@ import java.util.UUID;
 class SearchClock {
 
     private static final Logger log = LoggerFactory.getLogger(SearchClock.class);
+    private static final int NEAREST = 100;
+    private static final int EVERYONE = 5000;
 
     private final DeliveryRepository deliveries;
     private final DeliveryService service;
     private final TrackingClient tracking;
+    private final Drivers drivers;
 
-    SearchClock(DeliveryRepository deliveries, DeliveryService service, TrackingClient tracking) {
+    SearchClock(DeliveryRepository deliveries, DeliveryService service, TrackingClient tracking, Drivers drivers) {
         this.deliveries = deliveries;
         this.service = service;
         this.tracking = tracking;
+        this.drivers = drivers;
     }
 
     @Scheduled(fixedDelay = 200)
@@ -38,7 +42,13 @@ class SearchClock {
 
     /** Asks tracking-service between two transactions, so that no lock or connection is held while we wait. */
     private void search(UUID orderId) {
-        service.searchAround(orderId).ifPresent(restaurant ->
-                service.continueSearch(orderId, tracking.nearestDrivers(restaurant)));
+        service.searchAround(orderId).ifPresent(restaurant -> {
+            var nearest = tracking.nearestDrivers(restaurant, NEAREST);
+            if (!nearest.isEmpty() && !drivers.isAnyoneFree(orderId, nearest)) {
+                // Tracking does not know who is busy. In a rush, the nearest may all be waiting for food already.
+                nearest = tracking.nearestDrivers(restaurant, EVERYONE);
+            }
+            service.continueSearch(orderId, nearest);
+        });
     }
 }
