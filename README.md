@@ -3,10 +3,11 @@
 A food delivery platform built as microservices: a customer orders, the restaurant accepts, a driver is found,
 the card is charged, and the customer watches the driver arrive. Java 21, Spring Boot, PostgreSQL, Redis, Kafka, Keycloak.
 
-**Now:** phases 0 to 6. A customer orders and the money is held; the restaurant accepts; a driver is found; the card is charged and
+**Now:** phases 0 to 7, the whole plan. A customer orders and the money is held; the restaurant accepts; a driver is found; the card is charged and
 cooking starts; the driver brings the food while the customer watches on a map. If anything fails before the charge, the steps that ran are
 undone. Customers get a mail at each step, search for dishes, and review what was delivered. An admin sees orders that
-are stuck, and why. Traces, metrics and a load test show what the system does. Kubernetes is next.
+are stuck, and why. Traces, metrics and a load test show what the system does. It runs with
+Docker Compose, or on a local Kubernetes cluster where one service can be updated while orders keep coming.
 
 ## Run it
 
@@ -72,9 +73,38 @@ This adds about 1 GB of memory. The system runs the same without it.
 | `messages` | The messages the services send each other: the only shared code |
 | `web` | The web pages, in plain JavaScript |
 | `infra` | Database setup, the Keycloak realm and the dashboard |
+| `k8s` | The same system on a local Kubernetes cluster |
 | `load-test` | Whole orders at a growing rate, and what they showed |
 | `e2e-tests` | Tests that use the running system from outside |
 | `docs` | [The API](docs/api.md), [the messages](docs/messages.md) and [decisions](docs/decisions) |
+
+## Run it on Kubernetes
+
+You also need [kind](https://kind.sigs.k8s.io/docs/user/quick-start/#installation) and [kubectl](https://kubernetes.io/docs/tasks/tools/),
+and about 8 GB of memory for Docker. On Windows, use WSL. Stop Docker Compose first, because both use the same addresses.
+
+```sh
+docker compose down
+k8s/deploy.sh
+```
+
+This creates a cluster named `drop` inside Docker, builds everything and waits until it is ready. All addresses and demo users above stay the same, but the
+data is separate.
+
+**Update one service.** Change its code and run `k8s/deploy.sh` again. Only that service is replaced, one copy at a time, and nobody notices.
+To watch: `kubectl config use-context kind-drop`, `kubectl config set-context --current --namespace drop`, then `kubectl get pods -w`.
+
+| To | Run |
+|---|---|
+| Take an update back | `kubectl rollout undo deployment/order-service`. Also undo it in the code, or the next `deploy.sh` brings it back |
+| Read the log of a service | `kubectl logs deployment/order-service --all-pods --tail 50` |
+| See what a copy does when killed | `kubectl delete pod --force <name>` |
+| Look into the database | `kubectl exec -it postgres-0 -- psql -U postgres orders` |
+| Use Stripe's test mode | `kubectl create secret generic stripe --from-literal=key=sk_test_...`, then `kubectl rollout restart deployment/payment-service` |
+| Pause, and go on | `docker stop drop-control-plane`, `docker start drop-control-plane` |
+| Delete everything | `kind delete cluster --name drop` |
+
+Why it is built this way: [decision 11](docs/decisions/011-kubernetes.md).
 
 ## Test it
 
@@ -87,7 +117,7 @@ The first command also runs on GitHub on every push.
 
 ## Settings
 
-Environment variables for `docker compose up`, or lines in a `.env` file:
+Environment variables for `docker compose up` (on Kubernetes: `env` in `k8s/services.yaml`), or lines in a `.env` file:
 
 | Name | Normal value | Meaning |
 |---|---|---|
