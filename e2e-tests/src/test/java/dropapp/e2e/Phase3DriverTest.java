@@ -286,6 +286,28 @@ class Phase3DriverTest {
     }
 
     @Test
+    @DisplayName("P3-27 a crowd of drivers near the restaurant just went home (D18)")
+    void crowdWentHome() {
+        for (int i = 0; i < 120; i++) {
+            assertThat(Driver.named("Home " + i).online(0.3).offline()).isEqualTo(204);
+        }
+        pause(5500);
+        Driver free = driver("Still here", 3);
+        String order = order(GOOD_CARD);
+        until(Duration.ofSeconds(15), () -> "no offer for " + order, () -> {
+            free.at(3);
+            return free.hasOffer(order) ? true : null;
+        });
+        assertThat(free.job(order, "accept")).isEqualTo(204);
+        await(order, "CONFIRMED");
+        awaitTicket(order, "COOKING");
+        answer(order, "ready");
+        until(Duration.ofSeconds(10), () -> "never ready", () -> free.job(order, "pickup") == 204 ? true : null);
+        assertThat(free.job(order, "deliver")).isEqualTo(204);
+        await(order, "DELIVERED");
+    }
+
+    @Test
     @DisplayName("P3-16, P3-17 nobody else drives for this driver")
     void strangers() {
         Driver driver = driver("Owner of the job", 1);
