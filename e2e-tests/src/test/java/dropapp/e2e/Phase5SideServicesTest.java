@@ -204,6 +204,29 @@ class Phase5SideServicesTest {
     }
 
     @Test
+    @DisplayName("P5-08 names with HTML, accents and line breaks stay text")
+    void strangeNames() throws Exception {
+        String order = confirmed();
+        var real = messages.await(order, "OrderConfirmed");
+        var event = (com.fasterxml.jackson.databind.node.ObjectNode) JSON.readTree(real.value());
+        String copy = UUID.randomUUID().toString();
+        event.put("orderId", copy);
+        var details = (com.fasterxml.jackson.databind.node.ObjectNode) event.get("details");
+        details.put("restaurantName", "Quán Ớt\r\nBcc: thief@example.com\r\n\r\n<script>alert(1)</script>");
+        details.put("driverName", "Đỗ <b>Tí</b>\n.\nQUIT");
+        messages.send(real.topic(), copy, event.toString(), UUID.randomUUID().toString());
+        Mails.await(copy, "confirmed");
+        JsonNode mail = Mails.about(copy).get(0);
+        assertThat(mail.get("Bcc")).isNullOrEmpty();
+        assertThat(mail.get("To").findValuesAsText("Address")).containsExactly("customer1@example.com");
+        assertThat(mail.get("Subject").asText()).startsWith("Quán Ớt Bcc: thief@example.com <script>");
+        JsonNode full = callAt(Mails.MAILPIT, null, "GET", "/api/v1/message/" + mail.get("ID").asText(), null, Map.of()).json();
+        assertThat(full.get("HTML").asText()).isEmpty();
+        assertThat(full.get("Text").asText()).contains("Đỗ <b>Tí</b> . QUIT will bring it to you").contains("We charged");
+        Phase4TrackingTest.finish(driver, order);
+    }
+
+    @Test
     @DisplayName("P5-24 Keycloak is down when a mail is due")
     void keycloakDown() {
         String order = placeAndPay(GOOD_CARD);

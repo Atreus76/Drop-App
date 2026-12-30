@@ -1,4 +1,4 @@
-# Test cases: phases 0 to 5
+# Test cases: phases 0 to 6
 
 These tests treat the platform as a black box. They call the gateway of the running
 Docker Compose stack, as a real client would, and never a service directly (except to
@@ -267,6 +267,46 @@ The cases for search and reviews are therefore the tester's reading and follow t
 | W5-02 | In the browser: review a delivered order | The stars and the text appear at the restaurant; a script in the text does not run | Tester | auto |
 | W5-03 | Each side service is down while a customer orders in the browser | The order works; no script error and no endless waiting | Plan | auto |
 
+## Phase 6: See and stress
+
+Done when: *you can name the first part to slow down, and why.*
+
+Written before the handover, from one line of the plan: "Traces, metrics, a list of stuck sagas, load test".
+The names of pages, metrics and limits follow the implementer's contract.
+
+| ID | Case | Expected | Source | How |
+|---|---|---|---|---|
+| P6-01 | One order from placing to delivery, looked up by its order | One trace leads through the gateway, order, payment, restaurant and delivery services, also across Kafka and the outbox | Plan | auto |
+| P6-02 | A command is sent again after a crash or a delay | The later work still belongs to the order's trace | Tester | auto |
+| P6-03 | Requests that fail: 403, 404, 503, and a refused card | Visible as such in the trace | Tester | auto |
+| P6-04 | Look for tokens, passwords, card data, mail addresses, home addresses in traces, metrics and logs | None | Tester | auto |
+| P6-05 | A client sends its own, broken or very long trace header | No 500; the order is not affected | Tester | auto |
+| P6-06 | Metrics of every service, both copies of tracking-service and the gateway | All are collected; a stopped service is shown as down | Plan | auto |
+| P6-07 | Place, cancel and deliver a known number of orders | The numbers in the metrics rise by exactly as many | Tester | auto |
+| P6-08 | Call many different orders, dishes and unknown paths | The number of metric series stays small: no IDs in labels | Tester | auto |
+| P6-09 | Metrics, health and admin pages called from outside, without a login | Not reachable through the gateway | Tester | auto |
+| P6-10 | **The trace and metric servers are down, slow, or silent** during orders | No order fails or takes longer; memory does not grow without end | Tester | auto |
+| P6-11 | An order waits longer than its step should take: payment, restaurant, delivery each down | It appears in the list of stuck orders, with the step, since when, and why | Plan | auto |
+| P6-12 | A healthy order; one that waits for a restaurant or driver within its deadline; a finished one | Not in the list | Tester | auto |
+| P6-13 | The stopped service returns | The order goes on, and leaves the list by itself | Plan | auto |
+| P6-14 | A message lands in the dead-letter topic | The admin sees it, with the reason | Plan | auto |
+| P6-15 | The list as customer, restaurant, driver, nobody | 403 or 401 | Plan | auto |
+| P6-16 | Many stuck orders at once; order-service restarts | The list stays quick, complete, and the same after the restart | Tester | auto |
+| P6-17 | The admin resends the current step: twice, at the same moment, after the first command was obeyed, on an order that moves by itself, on a finished one, for each kind of step | Done once: one charge, one driver, one ticket; or a clear refusal. The money and driver checks hold | Tester | auto |
+| P6-26 | Bring about each reason the list can give | The reason is the true one, and the customer's money (held, charged, none) is right | Tester | auto |
+| P6-27 | Start without the trace and metric servers at all | Everything works as before | Plan | auto |
+| P6-28 | Resend, called by others than an admin | 403 or 401, and nothing is sent | Tester | auto |
+| P6-18 | Run the documented load test from an empty machine | It runs as described and prints its result | Plan | check |
+| P6-19 | **Raise the load step by step** and measure independently | The part that slows down first is the one the implementer names, and the cause can be shown | Plan | check |
+| P6-20 | Relieve the named part, and load again | The limit moves; if not, the named cause is wrong | Tester | check |
+| P6-21 | More load than the platform can take, then none | Quick refusals rather than endless waiting; it recovers alone; nothing is lost | Tester | check |
+| P6-22 | After every load run | The money and driver checks hold for every order; every outbox is empty | Tester | auto |
+| P6-23 | Compare an order's time without and with tracing | No clear difference | Tester | check |
+| P6-24 | Postgres, Kafka and Redis restart together several times | Every service answers again | Tester | check |
+| P6-25 | All tests of phase 0 to 5 again | Same results | Plan | auto |
+| W6-01 | In the browser: the admin opens the list, on a computer and a phone | Stuck orders with step, age and reason; empty when all is well | Plan | auto |
+| W6-02 | In the browser: another role opens the admin page by its address | No data is shown | Tester | auto |
+
 ## Later phases
 
-Traces, metrics, stuck sagas and the load test follow with phase 6.
+Kubernetes, and updating a service while orders flow, follow with phase 7.
