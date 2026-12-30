@@ -3,6 +3,7 @@ package app.drop.restaurant;
 import app.drop.messages.DeliveryEvent;
 import app.drop.messages.DeliveryEvent.DeliveryCompleted;
 import app.drop.messages.DeliveryEvent.OrderPickedUp;
+import app.drop.messages.OrderReply.CookingStarted;
 import app.drop.messages.OrderReply.RestaurantAccepted;
 import app.drop.messages.OrderReply.RestaurantRejected;
 import app.drop.messages.OrderReply.TicketCancelled;
@@ -57,9 +58,12 @@ class TicketService {
                             c.items().stream().map(i -> new Ticket.Item(i.name(), i.quantity())).toList(), c.answerBy()));
                 }
             }
-            case StartCooking c -> tickets.lock(c.orderId())
-                    .filter(t -> t.status() == Status.ACCEPTED)
-                    .ifPresent(t -> t.startCooking(c.driverName()));
+            case StartCooking c -> {
+                tickets.lock(c.orderId())
+                        .filter(t -> t.status() == Status.ACCEPTED)
+                        .ifPresent(t -> t.startCooking(c.driverName()));
+                outbox.add(Topics.ORDER_REPLIES, new CookingStarted(c.orderId()));
+            }
             case CancelTicket c -> {
                 tickets.lock(c.orderId()).ifPresentOrElse(
                         t -> t.moveTo(Status.CANCELLED),

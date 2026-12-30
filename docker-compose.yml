@@ -138,6 +138,11 @@ services:
       PAYMENT_DEADLINE: ${PAYMENT_DEADLINE:-15m}
       RESTAURANT_DEADLINE: ${RESTAURANT_DEADLINE:-5m}
       DRIVER_DEADLINE: ${DRIVER_DEADLINE:-10m}
+      # Asked only why an order is stuck.
+      PAYMENT_SERVICE_URL: http://payment-service:8080
+      DELIVERY_SERVICE_URL: http://delivery-service:8080
+      STUCK_AFTER: ${STUCK_AFTER:-2m}
+      STUCK_AFTER_WORK: ${STUCK_AFTER_WORK:-60m}
     depends_on: *stores
 
   payment-service:

@@ -22,6 +22,21 @@ interface OrderRepository extends JpaRepository<Order, UUID> {
     @Query("SELECT o.id FROM Order o WHERE o.deadline <= :now ORDER BY o.deadline")
     List<UUID> findOverdue(Instant now, Limit limit);
 
+    /**
+     * Orders that have waited too long: for an answer, for a deadline that nobody acted on, or for people.
+     * A waiting restaurant or driver search is not here: their deadlines end that.
+     */
+    @Query("""
+            SELECT o FROM Order o WHERE o.status NOT IN (app.drop.order.OrderStatus.DELIVERED, app.drop.order.OrderStatus.CANCELLED)
+              AND (o.deadline < :answerBefore
+                OR o.stepSince < :answerBefore AND (
+                       o.status IN (app.drop.order.OrderStatus.CHARGING, app.drop.order.OrderStatus.CANCELLING)
+                    OR o.status = app.drop.order.OrderStatus.PENDING_PAYMENT AND o.paymentState = app.drop.order.PaymentState.HOLDING
+                    OR o.status = app.drop.order.OrderStatus.CONFIRMED AND o.cookingSince IS NULL)
+                OR o.stepSince < :workBefore AND o.status = app.drop.order.OrderStatus.CONFIRMED)
+            ORDER BY o.stepSince""")
+    List<Order> findStuck(Instant answerBefore, Instant workBefore, Limit limit);
+
     @EntityGraph(attributePaths = "lines")
     Optional<Order> findByIdAndCustomerId(UUID id, UUID customerId);
 

@@ -32,7 +32,8 @@ class Notifications {
     private static final Duration LONGEST_WAIT = Duration.ofMinutes(1);
     private static final int TRIES_IF_REFUSED = 5;
 
-    record Mail(long id, UUID orderId, UUID customerId, String kind, String subject, String body, int tries, Instant createdAt) {
+    record Mail(long id, UUID orderId, UUID customerId, String kind, String subject, String body, int tries, Instant createdAt,
+                String trace) {
     }
 
     record Entry(String kind, String subject, String status, int tries, Instant createdAt, Instant sentAt, String problem) {
@@ -41,12 +42,14 @@ class Notifications {
     private final JdbcClient db;
     private final Inbox inbox;
     private final Letters letters;
+    private final Traces traces;
     private final NotificationProperties properties;
 
-    Notifications(JdbcClient db, Inbox inbox, Letters letters, NotificationProperties properties) {
+    Notifications(JdbcClient db, Inbox inbox, Letters letters, Traces traces, NotificationProperties properties) {
         this.db = db;
         this.inbox = inbox;
         this.letters = letters;
+        this.traces = traces;
         this.properties = properties;
     }
 
@@ -57,8 +60,8 @@ class Notifications {
                 return; // from before this service existed
             }
             var letter = letters.about(event);
-            db.sql("INSERT INTO notification (order_id, customer_id, kind, subject, body) VALUES (?, ?, ?, ?, ?)")
-                    .params(event.orderId(), event.customerId(), letter.kind(), letter.subject(), letter.body()).update();
+            db.sql("INSERT INTO notification (order_id, customer_id, kind, subject, body, trace) VALUES (?, ?, ?, ?, ?, ?)")
+                    .params(event.orderId(), event.customerId(), letter.kind(), letter.subject(), letter.body(), traces.current()).update();
         });
     }
 
@@ -74,7 +77,7 @@ class Notifications {
                                        AND NOT EXISTS (SELECT 1 FROM notification earlier WHERE earlier.order_id = n.order_id
                                                        AND earlier.id < n.id AND earlier.status = 'WAITING')
                                      ORDER BY next_try, id LIMIT ? FOR UPDATE SKIP LOCKED)
-                        RETURNING id, order_id, customer_id, kind, subject, body, tries, created_at""")
+                        RETURNING id, order_id, customer_id, kind, subject, body, tries, created_at, trace""")
                 .params(LEASE.toSeconds(), limit).query(Mail.class).list();
     }
 

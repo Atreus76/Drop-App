@@ -13,6 +13,7 @@ import app.drop.messages.OrderEvent.OrderOnTheWay;
 import app.drop.messages.OrderReply;
 import app.drop.messages.OrderReply.AuthorizationCancelled;
 import app.drop.messages.OrderReply.CaptureFailed;
+import app.drop.messages.OrderReply.CookingStarted;
 import app.drop.messages.OrderReply.DriverAssigned;
 import app.drop.messages.OrderReply.DriverReleased;
 import app.drop.messages.OrderReply.PaymentAuthorized;
@@ -29,6 +30,7 @@ import app.drop.messages.RestaurantCommand.RequestAcceptance;
 import app.drop.messages.RestaurantCommand.StartCooking;
 import app.drop.messages.Topics;
 import app.drop.order.Order.UndoStep;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -37,6 +39,7 @@ import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -63,12 +66,14 @@ class OrderSaga {
     private final Outbox outbox;
     private final Inbox inbox;
     private final DropProperties properties;
+    private final MeterRegistry metrics;
 
-    OrderSaga(OrderRepository orders, Outbox outbox, Inbox inbox, DropProperties properties) {
+    OrderSaga(OrderRepository orders, Outbox outbox, Inbox inbox, DropProperties properties, MeterRegistry metrics) {
         this.orders = orders;
         this.outbox = outbox;
         this.inbox = inbox;
         this.properties = properties;
+        this.metrics = metrics;
     }
 
     // What the customer does
@@ -120,6 +125,7 @@ class OrderSaga {
             case DriverReleased r -> driverReleased(order);
             case TicketCancelled r -> ticketCancelled(order);
             case AuthorizationCancelled r -> holdReleased(order);
+            case CookingStarted r -> order.cookingStarted();
         }
         log.info("Order {}: {} led from {} to {}", order.id(), reply.getClass().getSimpleName(), before, order.status());
     }
@@ -134,7 +140,7 @@ class OrderSaga {
             return;
         }
         order.payment(PaymentState.HELD, null);
-        order.moveTo(OrderStatus.WAITING_RESTAURANT);
+        moveTo(order, OrderStatus.WAITING_RESTAURANT);
         order.answerWithin(properties.deadlines().restaurant());
         outbox.add(Topics.RESTAURANT_COMMANDS, new RequestAcceptance(order.id(), order.number(), order.restaurantId(),
                 order.lines().stream().map(l -> new RequestAcceptance.Item(l.name(), l.quantity())).toList(),
@@ -156,7 +162,7 @@ class OrderSaga {
 
     private void restaurantAccepted(Order order) {
         if (order.status() == OrderStatus.WAITING_RESTAURANT) {
-            order.moveTo(OrderStatus.FINDING_DRIVER);
+            moveTo(order, OrderStatus.FINDING_DRIVER);
             order.answerWithin(properties.deadlines().driver());
             outbox.add(Topics.DELIVERY_COMMANDS, new AssignDriver(order.id(), order.number(), order.restaurantName(),
                     order.pickup(), order.dropoff(), order.deliveryAddress(), order.driverNote()));
@@ -170,7 +176,7 @@ class OrderSaga {
     private void driverFound(Order order, DriverAssigned reply) {
         if (order.status() == OrderStatus.FINDING_DRIVER) {
             order.driver(reply.driverId(), reply.driverName());
-            order.moveTo(OrderStatus.CHARGING); // no deadline: payment-service asks until the answer is clear
+            moveTo(order, OrderStatus.CHARGING); // no deadline: payment-service asks until the answer is clear
             outbox.add(Topics.PAYMENT_COMMANDS, new CapturePayment(order.id()));
         }
     }
@@ -185,7 +191,7 @@ class OrderSaga {
     private void charged(Order order) {
         if (order.status() == OrderStatus.CHARGING) {
             order.payment(PaymentState.CHARGED, null);
-            order.moveTo(OrderStatus.CONFIRMED);
+            moveTo(order, OrderStatus.CONFIRMED);
             outbox.add(Topics.RESTAURANT_COMMANDS, new StartCooking(order.id(), order.driverName()));
             outbox.add(Topics.ORDER_EVENTS, new OrderConfirmed(order.id(), order.customerId(), order.driverId(), details(order)));
         }
@@ -211,6 +217,7 @@ class OrderSaga {
                     outbox.add(Topics.ORDER_EVENTS, new OrderOnTheWay(order.id(), order.customerId(), e.at(), details(order)));
                 }
                 case DeliveryCompleted e -> {
+                    leave(order);
                     order.delivered(e.at());
                     outbox.add(Topics.ORDER_EVENTS, new OrderDelivered(order.id(), order.customerId(), e.at(), details(order)));
                 }
@@ -239,6 +246,7 @@ class OrderSaga {
 
     private void startUndoing(Order order, CancelReason reason) {
         var reached = order.status();
+        leave(order);
         order.startCancelling(reason);
         switch (reached) {
             // The search may still be going on, or a driver may have accepted a moment ago. One command stops both.
@@ -293,9 +301,52 @@ class OrderSaga {
 
     private void finishUndoing(Order order) {
         order.undo(null);
-        order.moveTo(OrderStatus.CANCELLED);
+        moveTo(order, OrderStatus.CANCELLED);
         outbox.add(Topics.ORDER_EVENTS, new OrderCancelled(order.id(), order.customerId(),
                 order.cancelReason().name(), details(order)));
+    }
+
+    private void moveTo(Order order, OrderStatus next) {
+        leave(order);
+        order.moveTo(next);
+    }
+
+    /** Measures how long each step of the saga takes. */
+    private void leave(Order order) {
+        metrics.timer("saga.step", "step", order.status().name()).record(Duration.between(order.stepSince(), Instant.now()));
+    }
+
+    // What an admin does
+
+    /**
+     * Sends the command of the current step again, for a message that was put aside or lost. It has a new ID, so the
+     * receiver does not skip it. All of these commands are safe to run twice.
+     */
+    public void sendAgain(UUID orderId) {
+        var order = orders.lock(orderId).orElseThrow(() ->
+                new ApiException(HttpStatus.NOT_FOUND, "ORDER_NOT_FOUND", "There is no such order."));
+        switch (order.status()) {
+            case CHARGING -> outbox.add(Topics.PAYMENT_COMMANDS, new CapturePayment(orderId));
+            case CANCELLING -> {
+                switch (order.undoing()) {
+                    case DRIVER -> outbox.add(Topics.DELIVERY_COMMANDS, new ReleaseDriver(orderId));
+                    case TICKET -> outbox.add(Topics.RESTAURANT_COMMANDS, new CancelTicket(orderId));
+                    case HOLD -> outbox.add(Topics.PAYMENT_COMMANDS, new CancelAuthorization(orderId));
+                }
+            }
+            case CONFIRMED -> {
+                if (order.cookingSince() != null) {
+                    throw nothingToSend();
+                }
+                outbox.add(Topics.RESTAURANT_COMMANDS, new StartCooking(orderId, order.driverName()));
+            }
+            default -> throw nothingToSend();
+        }
+        log.info("Order {}: an admin sent the command of {} again", orderId, order.status());
+    }
+
+    private static ApiException nothingToSend() {
+        return new ApiException(HttpStatus.CONFLICT, "NOTHING_TO_SEND", "This order is not waiting for the answer to a message.");
     }
 
     private static Details details(Order o) {

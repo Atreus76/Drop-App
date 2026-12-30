@@ -1,6 +1,7 @@
 package app.drop.payment;
 
 import app.drop.messages.Topics;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.apache.kafka.clients.admin.NewTopic;
 import org.apache.kafka.common.TopicPartition;
 import org.slf4j.Logger;
@@ -44,13 +45,14 @@ class KafkaConfig {
 
     /** Tries a failed message again after 1, 2, 4 and 8 seconds, then puts it aside so that the others can go on. */
     @Bean
-    DefaultErrorHandler errorHandler(KafkaTemplate<String, String> kafka) {
+    DefaultErrorHandler errorHandler(KafkaTemplate<String, String> kafka, MeterRegistry metrics) {
         var putAside = new DeadLetterPublishingRecoverer(kafka,
                 (record, e) -> new TopicPartition(deadLetters(record.topic()), record.partition()));
         var tries = new ExponentialBackOff(1_000, 2);
         tries.setMaxAttempts(4);
         var handler = new DefaultErrorHandler((record, e) -> {
             log.error("ALERT: message put aside in {}, key {}", deadLetters(record.topic()), record.key(), e);
+            metrics.counter("messages.dead", "topic", record.topic()).increment();
             putAside.accept(record, e);
         }, tries);
         // A message that cannot be read now cannot be read later.

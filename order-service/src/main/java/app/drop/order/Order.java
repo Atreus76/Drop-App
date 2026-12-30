@@ -65,6 +65,9 @@ class Order {
     private String driverName;
     private Instant pickedUpAt;
     private Instant deliveredAt;
+    /** When the saga last got further. */
+    private Instant stepSince;
+    private Instant cookingSince;
     @Version
     private Integer version;
 
@@ -97,6 +100,7 @@ class Order {
         this.idempotencyKey = idempotencyKey;
         // PostgreSQL keeps microseconds; cutting here makes the first answer equal to every later one.
         this.placedAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
+        this.stepSince = placedAt;
         this.paymentState = PaymentState.NONE;
         this.deadline = placedAt.plus(timeToPay);
     }
@@ -108,6 +112,7 @@ class Order {
         }
         status = next;
         deadline = null;
+        stepSince = Instant.now();
     }
 
     void answerWithin(Duration time) {
@@ -118,6 +123,7 @@ class Order {
     int startPayment() {
         paymentState = PaymentState.HOLDING;
         paymentMessage = null;
+        stepSince = Instant.now();
         return ++paymentAttempt;
     }
 
@@ -133,6 +139,13 @@ class Order {
 
     void pickedUp(Instant at) {
         pickedUpAt = at;
+        stepSince = Instant.now();
+    }
+
+    void cookingStarted() {
+        if (cookingSince == null) {
+            cookingSince = Instant.now();
+        }
     }
 
     void delivered(Instant at) {
@@ -147,6 +160,7 @@ class Order {
 
     void undo(UndoStep step) {
         undoing = step;
+        stepSince = Instant.now();
     }
 
     boolean isPast(Instant now) {
@@ -223,6 +237,14 @@ class Order {
 
     Instant deliveredAt() {
         return deliveredAt;
+    }
+
+    Instant stepSince() {
+        return stepSince;
+    }
+
+    Instant cookingSince() {
+        return cookingSince;
     }
 
     List<OrderLine> lines() {
