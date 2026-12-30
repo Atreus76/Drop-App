@@ -3,13 +3,13 @@
 A food delivery platform built as microservices: a customer orders, the restaurant accepts, a driver is found,
 the card is charged, and the customer watches the driver arrive. Java 21, Spring Boot, PostgreSQL, Redis, Kafka, Keycloak.
 
-**Now:** phases 0 to 4. A customer orders and the money is held; the restaurant accepts; a driver is found; the card is charged and
+**Now:** phases 0 to 5. A customer orders and the money is held; the restaurant accepts; a driver is found; the card is charged and
 cooking starts; the driver brings the food while the customer watches on a map. If anything fails before the charge, the steps that ran are
-undone. Notifications are next.
+undone. Customers get a mail at each step, search for dishes, and review what was delivered. Traces, metrics and a load test are next.
 
 ## Run it
 
-You need JDK 21 and Docker.
+You need JDK 21, and Docker with about 6 GB of memory.
 
 ```sh
 ./mvnw -DskipTests package && docker compose up -d --build --wait
@@ -31,6 +31,8 @@ These are for your own computer only: Compose binds every port to `127.0.0.1`. D
 Pay with the test card `4242 4242 4242 4242`, or see a decline with `4000 0000 0000 0002`. Log in as `owner1` in a second
 browser window to accept the order. One of 100 simulated drivers then takes it. They drive about 10 times faster than real ones.
 
+The mails to customers are at <http://localhost:8025>. They never leave your computer.
+
 To deliver it yourself, start with `DRIVERS=0 docker compose up -d --wait` and log in as `driver1` in a third window.
 
 If you ran an earlier phase, delete its data once with `docker compose down -v`: each phase adds a database and
@@ -48,6 +50,9 @@ To stop: `docker compose down`. Add `-v` to also delete all data.
 | `payment-service` | Holds, charges and releases money, through a simulated card provider or Stripe |
 | `delivery-service` | Offers each order to the nearest drivers, one after the other |
 | `tracking-service` | Knows where drivers are, and shows it to customers live. Runs twice |
+| `notification-service` | Mails customers at each step of their order |
+| `search-service` | Finds restaurants and dishes |
+| `review-service` | Ratings and reviews of delivered orders |
 | `driver-simulator` | 100 fake drivers that use the same API as a real one |
 | `messages` | The messages the services send each other: the only shared code |
 | `web` | The web pages, in plain JavaScript |
@@ -78,6 +83,8 @@ Environment variables for `docker compose up`, or lines in a `.env` file:
 | `DRIVERS` | `100` | Number of simulated drivers |
 | `TICK_MS`, `SPEED_KMH` | `3000`, `300` | How often they report, and how fast they drive |
 | `PAYMENT_RETRY_DELAY` | `1s` | First wait before asking the card provider again. It doubles each time |
+| `MAIL_HOST`, `MAIL_PORT` | `mailpit`, `1025` | The mail server |
+| `MAIL_RETRY_DELAY`, `MAIL_GIVE_UP_AFTER` | `1s`, `24h` | First wait before sending a mail again, and when to stop trying |
 | `STRIPE_SECRET_KEY` | empty | A Stripe **test** key, `sk_test_...`. Empty means simulated cards. Live keys are refused |
 
 The Stripe code is tested only against a stand-in for Stripe, not yet with a real test key.

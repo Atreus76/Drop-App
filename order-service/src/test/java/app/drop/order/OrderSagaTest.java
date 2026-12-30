@@ -9,6 +9,7 @@ import app.drop.messages.Message;
 import app.drop.messages.OrderEvent.OrderCancelled;
 import app.drop.messages.OrderEvent.OrderConfirmed;
 import app.drop.messages.OrderEvent.OrderDelivered;
+import app.drop.messages.OrderEvent.OrderOnTheWay;
 import app.drop.messages.OrderReply.AuthorizationCancelled;
 import app.drop.messages.OrderReply.CaptureFailed;
 import app.drop.messages.OrderReply.DriverAssigned;
@@ -90,7 +91,7 @@ class OrderSagaTest {
         assertThat(order().pickedUpAt()).isEqualTo(now);
 
         expectSent(AuthorizePayment.class, CapturePayment.class, RequestAcceptance.class, AssignDriver.class,
-                StartCooking.class, OrderConfirmed.class, OrderDelivered.class);
+                StartCooking.class, OrderConfirmed.class, OrderOnTheWay.class, OrderDelivered.class);
         assertThat(sent.about(id)).contains(new AuthorizePayment(id, 1, 145_000, "pm_card_visa"),
                 new StartCooking(id, "Quân"));
     }

@@ -5,9 +5,11 @@ import app.drop.messages.DeliveryCommand.ReleaseDriver;
 import app.drop.messages.DeliveryEvent;
 import app.drop.messages.DeliveryEvent.DeliveryCompleted;
 import app.drop.messages.DeliveryEvent.OrderPickedUp;
+import app.drop.messages.OrderEvent.Details;
 import app.drop.messages.OrderEvent.OrderCancelled;
 import app.drop.messages.OrderEvent.OrderConfirmed;
 import app.drop.messages.OrderEvent.OrderDelivered;
+import app.drop.messages.OrderEvent.OrderOnTheWay;
 import app.drop.messages.OrderReply;
 import app.drop.messages.OrderReply.AuthorizationCancelled;
 import app.drop.messages.OrderReply.CaptureFailed;
@@ -185,7 +187,7 @@ class OrderSaga {
             order.payment(PaymentState.CHARGED, null);
             order.moveTo(OrderStatus.CONFIRMED);
             outbox.add(Topics.RESTAURANT_COMMANDS, new StartCooking(order.id(), order.driverName()));
-            outbox.add(Topics.ORDER_EVENTS, new OrderConfirmed(order.id(), order.customerId(), order.driverId()));
+            outbox.add(Topics.ORDER_EVENTS, new OrderConfirmed(order.id(), order.customerId(), order.driverId(), details(order)));
         }
     }
 
@@ -204,10 +206,13 @@ class OrderSaga {
             var order = orders.lock(event.orderId()).orElseThrow(() ->
                     new IllegalArgumentException("A delivery of an order that does not exist: " + event.orderId()));
             switch (event) {
-                case OrderPickedUp e -> order.pickedUp(e.at());
+                case OrderPickedUp e -> {
+                    order.pickedUp(e.at());
+                    outbox.add(Topics.ORDER_EVENTS, new OrderOnTheWay(order.id(), order.customerId(), e.at(), details(order)));
+                }
                 case DeliveryCompleted e -> {
                     order.delivered(e.at());
-                    outbox.add(Topics.ORDER_EVENTS, new OrderDelivered(order.id(), order.customerId()));
+                    outbox.add(Topics.ORDER_EVENTS, new OrderDelivered(order.id(), order.customerId(), e.at(), details(order)));
                 }
             }
         });
@@ -289,7 +294,12 @@ class OrderSaga {
     private void finishUndoing(Order order) {
         order.undo(null);
         order.moveTo(OrderStatus.CANCELLED);
-        outbox.add(Topics.ORDER_EVENTS, new OrderCancelled(order.id(), order.customerId(), order.cancelReason().name()));
+        outbox.add(Topics.ORDER_EVENTS, new OrderCancelled(order.id(), order.customerId(),
+                order.cancelReason().name(), details(order)));
+    }
+
+    private static Details details(Order o) {
+        return new Details(o.number(), o.restaurantId(), o.restaurantName(), o.total(), o.driverName());
     }
 
     private Order lockOwn(UUID customerId, UUID orderId) {

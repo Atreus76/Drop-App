@@ -29,6 +29,7 @@ import java.net.http.HttpRequest.BodyPublishers;
 import java.net.http.HttpResponse.BodyHandlers;
 import java.net.http.WebSocket;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -120,7 +121,7 @@ class TrackingTest {
 
         var next = UUID.randomUUID();
         confirm(next, UUID.randomUUID(), driver); // may be heard before the end of the first one
-        event(new OrderDelivered(order, customer));
+        event(new OrderDelivered(order, customer, Instant.now(), null));
         await().untilAsserted(() -> assertThat(c.closed).isEqualTo(1000));
         report(driver, LAT + 0.01, LNG);
         assertThat(deliveries.ordersOf(driver)).containsExactly(next);
@@ -187,12 +188,12 @@ class TrackingTest {
     }
 
     private void confirm(UUID order, UUID customer, UUID driver) {
-        event(new OrderConfirmed(order, customer, driver));
+        event(new OrderConfirmed(order, customer, driver, null));
         await().until(() -> deliveries.find(order).isPresent());
     }
 
     private void event(Message message) {
-        messages.send(Topics.ORDER_EVENTS, message.orderId().toString(), json.writerFor(Message.class).writeValueAsString(message));
+        messages.send(Topics.ORDER_EVENTS, message.key().toString(), json.writerFor(Message.class).writeValueAsString(message));
     }
 
     private void report(UUID driver, double lat, double lng) throws Exception {

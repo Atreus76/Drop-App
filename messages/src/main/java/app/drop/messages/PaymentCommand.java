@@ -9,7 +9,7 @@ import java.util.UUID;
         @JsonSubTypes.Type(PaymentCommand.AuthorizePayment.class),
         @JsonSubTypes.Type(PaymentCommand.CapturePayment.class),
         @JsonSubTypes.Type(PaymentCommand.CancelAuthorization.class)})
-public sealed interface PaymentCommand extends Message {
+public sealed interface PaymentCommand extends OrderMessage {
 
     /**
      * Hold the amount on the card.

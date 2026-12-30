@@ -133,6 +133,15 @@
           }
         }
       ]
+    },
+    {
+      "clientId": "notification-service",
+      "name": "Looks up the mail address of a customer",
+      "publicClient": false,
+      "secret": "notification-service",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true
     }
   ],
   "users": [
@@ -257,6 +266,16 @@
       "realmRoles": [
         "DRIVER_SIMULATOR"
       ]
+    },
+    {
+      "username": "service-account-notification-service",
+      "enabled": true,
+      "serviceAccountClientId": "notification-service",
+      "clientRoles": {
+        "realm-management": [
+          "view-users"
+        ]
+      }
     }
   ]
 }

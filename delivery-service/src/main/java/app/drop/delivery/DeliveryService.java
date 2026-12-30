@@ -11,6 +11,7 @@ import app.drop.messages.OrderReply.DriverAssigned;
 import app.drop.messages.OrderReply.DriverReleased;
 import app.drop.messages.RestaurantEvent;
 import app.drop.messages.RestaurantEvent.FoodReady;
+import app.drop.messages.RestaurantEvent.MenuChanged;
 import app.drop.messages.Topics;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.springframework.beans.factory.annotation.Value;
@@ -85,6 +86,7 @@ class DeliveryService {
         inbox.once(record, RestaurantEvent.class, event -> {
             switch (event) {
                 case FoodReady e -> deliveries.lock(e.orderId()).ifPresent(Delivery::foodIsReady);
+                case MenuChanged e -> { } // for search-service
             }
         });
     }
