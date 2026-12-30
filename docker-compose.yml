@@ -3,7 +3,7 @@ name: drop-app
 
 x-service: &service
   restart: unless-stopped
-  mem_limit: 512m
+  mem_limit: 640m
   healthcheck:
     test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/actuator/health/readiness"]
     interval: 5s
