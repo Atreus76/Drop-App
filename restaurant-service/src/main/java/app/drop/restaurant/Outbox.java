@@ -45,8 +45,8 @@ class Outbox {
     /** Must run inside the transaction that makes the change; without one it fails. */
     @Transactional(propagation = Propagation.MANDATORY)
     public void add(String topic, Message message) {
-        db.sql("INSERT INTO outbox (message_id, topic, order_id, payload) VALUES (?, ?, ?, ?)")
-                .params(UUID.randomUUID(), topic, message.orderId(),
+        db.sql("INSERT INTO outbox (message_id, topic, message_key, payload) VALUES (?, ?, ?, ?)")
+                .params(UUID.randomUUID(), topic, message.key(),
                         // Naming the base type makes Jackson write the "type" field.
                         json.writerFor(Message.class).writeValueAsString(message))
                 .update();
@@ -63,10 +63,10 @@ class Outbox {
         if (!db.sql("SELECT pg_try_advisory_xact_lock(?)").param(POLLER_LOCK).query(Boolean.class).single()) {
             return;
         }
-        var waiting = db.sql("SELECT id, message_id, topic, order_id, payload FROM outbox ORDER BY id LIMIT 100")
+        var waiting = db.sql("SELECT id, message_id, topic, message_key, payload FROM outbox ORDER BY id LIMIT 100")
                 .query(Row.class).list();
         for (var row : waiting) {
-            var record = new ProducerRecord<>(row.topic(), row.orderId().toString(), row.payload());
+            var record = new ProducerRecord<>(row.topic(), row.messageKey().toString(), row.payload());
             record.headers().add(Topics.MESSAGE_ID, row.messageId().toString().getBytes(UTF_8));
             try {
                 kafka.send(record).get(10, TimeUnit.SECONDS);
@@ -80,6 +80,6 @@ class Outbox {
         }
     }
 
-    record Row(long id, UUID messageId, String topic, UUID orderId, String payload) {
+    record Row(long id, UUID messageId, String topic, UUID messageKey, String payload) {
     }
 }

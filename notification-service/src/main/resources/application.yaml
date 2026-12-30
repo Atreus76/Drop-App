@@ -1,0 +1,59 @@
+server:
+  port: ${SERVER_PORT:8080}
+  shutdown: graceful
+spring:
+  application.name: notification-service
+  # Not virtual threads: on Java 21 the Kafka client can block all of them for good. See docs/decisions/007.
+  # With normal threads the scheduler has only one, so a slow job would hold up the outbox.
+  task.scheduling.pool.size: 4
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5433/notification}
+    username: ${DB_USER:notification}
+    password: ${DB_PASSWORD:notification}
+    hikari.maximum-pool-size: 10
+  mail:
+    host: ${MAIL_HOST:localhost}
+    port: ${MAIL_PORT:1025}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    default-encoding: UTF-8
+    properties:
+      mail.smtp:
+        auth: ${MAIL_AUTH:false}
+        starttls.enable: true # when the server offers it
+        connectiontimeout: 5000
+        timeout: 10000
+        writetimeout: 10000
+  kafka:
+    bootstrap-servers: ${KAFKA_SERVERS:localhost:9094}
+    producer:
+      acks: all
+      # Give up on one try early; the outbox tries again.
+      properties: { delivery.timeout.ms: 8000, request.timeout.ms: 3000, max.block.ms: 5000, linger.ms: 0 }
+    consumer:
+      group-id: notification-service
+      auto-offset-reset: earliest
+      # After a crash, Kafka gives the work back after this time and not after its usual 45 seconds.
+      properties: { session.timeout.ms: 10000, heartbeat.interval.ms: 3000 }
+    listener.concurrency: 3
+  security.oauth2.resourceserver.jwt:
+    issuer-uri: ${JWT_ISSUER:http://localhost:8180/realms/drop}
+    jwk-set-uri: ${JWT_JWK_SET_URI:http://localhost:8180/realms/drop/protocol/openid-connect/certs}
+    audiences: drop-api
+    # Keycloak writes the roles to a flat "roles" claim; see infra/keycloak/drop-realm.json.
+    authorities-claim-name: roles
+    authority-prefix: ROLE_
+management:
+  endpoint.health.probes.enabled: true
+  endpoints.web.exposure.include: health
+drop.notification:
+  web-address: ${WEB_ADDRESS:http://localhost:8080}
+  from: ${MAIL_FROM:Mam <orders@mam.example>}
+  time-zone: ${TIME_ZONE:Asia/Ho_Chi_Minh}
+  retry-delay: ${MAIL_RETRY_DELAY:1s}
+  give-up-after: ${MAIL_GIVE_UP_AFTER:24h}
+  keycloak:
+    url: ${KEYCLOAK_URL:http://localhost:8180}
+    realm: drop
+    client-id: notification-service
+    client-secret: ${NOTIFICATION_CLIENT_SECRET:notification-service}

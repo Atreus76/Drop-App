@@ -1,0 +1,35 @@
+server:
+  port: ${SERVER_PORT:8080}
+  shutdown: graceful
+spring:
+  application.name: search-service
+  # Not virtual threads: on Java 21 the Kafka client can block all of them for good. See docs/decisions/007.
+  # With normal threads the scheduler has only one, so a slow job would hold up the outbox.
+  task.scheduling.pool.size: 4
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5433/search}
+    username: ${DB_USER:search}
+    password: ${DB_PASSWORD:search}
+    hikari.maximum-pool-size: 10
+  kafka:
+    bootstrap-servers: ${KAFKA_SERVERS:localhost:9094}
+    producer:
+      acks: all
+      # Give up on one try early; the outbox tries again.
+      properties: { delivery.timeout.ms: 8000, request.timeout.ms: 3000, max.block.ms: 5000, linger.ms: 0 }
+    consumer:
+      group-id: search-service
+      auto-offset-reset: earliest
+      # After a crash, Kafka gives the work back after this time and not after its usual 45 seconds.
+      properties: { session.timeout.ms: 10000, heartbeat.interval.ms: 3000 }
+    listener.concurrency: 3
+  security.oauth2.resourceserver.jwt:
+    issuer-uri: ${JWT_ISSUER:http://localhost:8180/realms/drop}
+    jwk-set-uri: ${JWT_JWK_SET_URI:http://localhost:8180/realms/drop/protocol/openid-connect/certs}
+    audiences: drop-api
+    # Keycloak writes the roles to a flat "roles" claim; see infra/keycloak/drop-realm.json.
+    authorities-claim-name: roles
+    authority-prefix: ROLE_
+management:
+  endpoint.health.probes.enabled: true
+  endpoints.web.exposure.include: health

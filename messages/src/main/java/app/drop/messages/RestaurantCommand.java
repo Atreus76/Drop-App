@@ -11,7 +11,7 @@ import java.util.UUID;
         @JsonSubTypes.Type(RestaurantCommand.RequestAcceptance.class),
         @JsonSubTypes.Type(RestaurantCommand.StartCooking.class),
         @JsonSubTypes.Type(RestaurantCommand.CancelTicket.class)})
-public sealed interface RestaurantCommand extends Message {
+public sealed interface RestaurantCommand extends OrderMessage {
 
     /** @param answerBy only to show a countdown. order-service watches the deadline. */
     record RequestAcceptance(UUID orderId, long orderNumber, UUID restaurantId, List<Item> items, Instant answerBy)

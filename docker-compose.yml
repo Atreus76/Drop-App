@@ -28,6 +28,9 @@ services:
       ORDER_DB_PASSWORD: ${ORDER_DB_PASSWORD:-orders}
       PAYMENT_DB_PASSWORD: ${PAYMENT_DB_PASSWORD:-payment}
       DELIVERY_DB_PASSWORD: ${DELIVERY_DB_PASSWORD:-delivery}
+      NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:-notification}
+      SEARCH_DB_PASSWORD: ${SEARCH_DB_PASSWORD:-search}
+      REVIEW_DB_PASSWORD: ${REVIEW_DB_PASSWORD:-review}
     ports:
       - "127.0.0.1:5433:5432"
     volumes:
@@ -185,6 +188,67 @@ services:
       redis: { condition: service_healthy }
       kafka: { condition: service_healthy }
 
+  # The next three are extras: no other service asks them anything, and orders go on without them.
+  notification-service:
+    <<: *service
+    build: { context: ., args: { SERVICE: notification-service } }
+    mem_limit: 384m
+    environment:
+      <<: *jwt
+      DB_URL: jdbc:postgresql://postgres:5432/notification
+      DB_USER: notification
+      DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:-notification}
+      KAFKA_SERVERS: kafka:9092
+      KEYCLOAK_URL: http://keycloak:8080
+      MAIL_HOST: ${MAIL_HOST:-mailpit}
+      MAIL_PORT: ${MAIL_PORT:-1025}
+      MAIL_RETRY_DELAY: ${MAIL_RETRY_DELAY:-1s}
+      MAIL_GIVE_UP_AFTER: ${MAIL_GIVE_UP_AFTER:-24h}
+    # Lets a mail server on this computer answer, for tests.
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    depends_on: *stores
+
+  search-service:
+    <<: *service
+    build: { context: ., args: { SERVICE: search-service } }
+    mem_limit: 384m
+    environment:
+      <<: *jwt
+      DB_URL: jdbc:postgresql://postgres:5432/search
+      DB_USER: search
+      DB_PASSWORD: ${SEARCH_DB_PASSWORD:-search}
+      KAFKA_SERVERS: kafka:9092
+    depends_on: *stores
+
+  review-service:
+    <<: *service
+    build: { context: ., args: { SERVICE: review-service } }
+    mem_limit: 384m
+    environment:
+      <<: *jwt
+      DB_URL: jdbc:postgresql://postgres:5432/review
+      DB_USER: review
+      DB_PASSWORD: ${REVIEW_DB_PASSWORD:-review}
+      KAFKA_SERVERS: kafka:9092
+    depends_on: *stores
+
+  # Takes every mail and shows it at http://localhost:8025. Nothing leaves this computer.
+  mailpit:
+    image: axllent/mailpit:v1.35.1
+    restart: unless-stopped
+    mem_limit: 64m
+    environment:
+      MP_MAX_MESSAGES: 5000
+      MP_ENABLE_CHAOS: "true" # can be told to refuse mails, for tests
+      MP_DISABLE_VERSION_CHECK: "true"
+    ports:
+      - "127.0.0.1:8025:8025"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
   # Fake drivers. They use the same API as a real one.
   driver-simulator:
     build: { context: ., args: { SERVICE: driver-simulator } }
@@ -213,6 +277,9 @@ services:
       DELIVERY_SERVICE_URL: http://delivery-service:8080
       TRACKING_SERVICE_URL: http://tracking-service:8080
       TRACKING_SERVICE_WS_URL: ws://tracking-service:8080
+      NOTIFICATION_SERVICE_URL: http://notification-service:8080
+      SEARCH_SERVICE_URL: http://search-service:8080
+      REVIEW_SERVICE_URL: http://review-service:8080
     ports:
       - "127.0.0.1:8080:8080"
 

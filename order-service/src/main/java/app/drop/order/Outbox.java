@@ -46,7 +46,7 @@ class Outbox {
     @Transactional(propagation = Propagation.MANDATORY)
     public void add(String topic, Message message) {
         db.sql("INSERT INTO outbox (message_id, topic, order_id, payload) VALUES (?, ?, ?, ?)")
-                .params(UUID.randomUUID(), topic, message.orderId(),
+                .params(UUID.randomUUID(), topic, message.key(),
                         // Naming the base type makes Jackson write the "type" field.
                         json.writerFor(Message.class).writeValueAsString(message))
                 .update();

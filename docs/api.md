@@ -26,6 +26,12 @@ Amounts are whole đồng. IDs are UUIDs. Times are ISO 8601 in UTC.
 | `GET /api/driver` | DRIVER | 200 driver view. Ask every 3 seconds to hear about jobs |
 | `PUT /api/tracking/position` | DRIVER | 204. Body `{lat, lng}`. Send it every 3 seconds |
 | WebSocket `/api/tracking/orders/{orderId}/live` | the order's customer | see [Follow a driver](#follow-a-driver) |
+| `GET /api/search?q=` | anyone | 200 `[hit]`, see [Search](#search) |
+| `GET /api/ratings` | anyone | 200 `[{restaurantId, average, count}]`, only restaurants with reviews |
+| `GET /api/reviews?restaurantId=` | anyone | 200 `{average, count, reviews: [{stars, text, author, writtenAt}]}`, the 50 newest |
+| `GET /api/reviews/orders/{orderId}` | the order's CUSTOMER | 200 own review, see [Reviews](#reviews) |
+| `PUT /api/reviews/orders/{orderId}` | the order's CUSTOMER | 200 own review. Body `{stars, text}`. Sending it again changes it |
+| `GET /api/notifications/{orderId}` | ADMIN | 200 `[{kind, subject, status, tries, createdAt, sentAt, problem}]`, see [Mails](#mails) |
 | `POST /api/driver/offline` | DRIVER | 204 |
 | `POST /api/driver/job/{orderId}/accept`, `/decline`, `/pickup`, `/deliver` | DRIVER | 204. Repeating is fine, except for `/decline` |
 
@@ -101,6 +107,33 @@ works from `CONFIRMED` until the order is delivered. The server closes the conne
 
 For tests that need one certain copy: ports 8091 and 8092 on this computer lead straight to them.
 
+## Search
+
+`GET /api/search?q=pho`, 1 to 100 characters. Every word must be the beginning of a word in the name or description of a restaurant or of
+a dish on sale. Accents and capitals do not matter. If nothing is found, longer words with a small typing mistake count too.
+
+**hit**: `{id, name, description, average, reviewCount, dishes: [{id, name, price}]}`, one per restaurant, at most 30. First come
+restaurants that match themselves, then those with a matching dish, each group with the best rating first. `dishes` has up to 6 dishes that
+match, and `average` is null before the first review. A change of a menu is found about a second later.
+
+## Reviews
+
+One review per delivered order. **own review**: `{orderId, restaurantId, stars, text, writtenAt}`. `stars` is null until it is written, and
+then a whole number from 1 to 5. `text` is optional, up to 1000 characters. Everyone sees the review with the customer's first name.
+For any other order the answer is 404 `NOT_DELIVERED`, also for about a second after the delivery.
+
+## Mails
+
+A customer gets a mail when the order is `CONFIRMED`, `ON_THE_WAY`, `DELIVERED` or `CANCELLED`, in that sequence. With Compose they go to
+Mailpit, which shows them at <http://localhost:8025> and has [an API](https://mailpit.axllent.org/docs/api-v1/). Nothing leaves this computer.
+
+`status` is `WAITING`, `SENT` or `FAILED`. A mail that does not go out is tried again after 1, 2, 4... seconds, at most a minute apart, for
+24 hours. An address that the mail server refuses for good (5xx) is given up after 5 tries, a customer without an address at once. If
+notification-service dies while it sends, the mails in its hands go out up to 2 minutes later. Mails about the same order never overtake each other.
+
+To make Mailpit refuse: `curl -X PUT localhost:8025/api/v1/chaos -d '{"Sender": {"ErrorCode": 451, "Probability": 100}}'`.
+To use another mail server, set `MAIL_HOST` and `MAIL_PORT`.
+
 ## Errors
 
 `application/problem+json` with a stable `code` and a `detail` for people. The exceptions are 401 and a 403 for a missing
@@ -111,8 +144,9 @@ role: those have an empty body and a `WWW-Authenticate` header.
 | 400 | `VALIDATION_FAILED` | A value is missing, malformed or out of range. Fractions are rejected, not rounded |
 | 401 | | No token, or not a valid one |
 | 403 | `NOT_YOUR_RESTAURANT` | Someone else's restaurant |
-| 404 | `RESTAURANT_NOT_FOUND`, `ITEM_NOT_FOUND`, `ORDER_NOT_FOUND`, `TICKET_NOT_FOUND`, `PAYMENT_NOT_FOUND` | It does not exist, or the order is another customer's |
+| 404 | `RESTAURANT_NOT_FOUND`, `ITEM_NOT_FOUND`, `ORDER_NOT_FOUND`, `TICKET_NOT_FOUND`, `PAYMENT_NOT_FOUND`, `NOT_DELIVERED` | It does not exist, or the order is another customer's |
 | 409 | `ITEM_UNAVAILABLE` | A dish is not on sale |
+| 409 | `MENU_FULL` | A menu can have at most 200 dishes |
 | 409 | `PRICE_CHANGED` | The total differs from `expectedTotal` |
 | 409 | `ORDER_ALREADY_PLACED` | The idempotency key belongs to an order that differs. Has an `orderId` |
 | 409 | `PAYMENT_IN_PROGRESS`, `NOT_WAITING_FOR_PAYMENT` | A card is being checked, or the order is past that step |
