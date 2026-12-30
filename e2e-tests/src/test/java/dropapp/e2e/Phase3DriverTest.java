@@ -264,7 +264,10 @@ class Phase3DriverTest {
         pause(5500);
         Driver awake = driver("Awake", 3);
         String order = order(GOOD_CARD);
-        awake.awaitOffer(order);
+        until(Duration.ofSeconds(15), () -> "no offer for " + order, () -> {
+            awake.at(3); // a phone that is awake reports all the time
+            return awake.hasOffer(order) ? true : null;
+        });
         assertThat(silent.status()).isEqualTo("AVAILABLE");
         assertThat(awake.offline()).as("offline with an offer").isEqualTo(409);
         assertThat(awake.job(order, "accept")).isEqualTo(204);
