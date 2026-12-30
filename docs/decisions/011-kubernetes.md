@@ -17,6 +17,9 @@ short outage of PostgreSQL would restart every service, and make it longer.
 **The image's own ID is its tag.** Kubernetes updates a service when its tag changes. Unchanged code gives the same jar and so the same image,
 and that is why `k8s/deploy.sh` can always deploy everything and still touch only what changed. A tag like `latest` would never update.
 
+**One service after the other,** also when all have changed, for example after a new Java version. All nine at once on 4 processors made
+3 of 7,940 requests fail.
+
 **Copies.** Two of the gateway, order-, restaurant- and tracking-service: when one is killed, the other answers. The others have one, to save
 memory. An update does not need two, because the new one starts first. Without restaurant-service nobody can start an order; when its
 only copy was killed, it was away for 14 seconds. That is why it has two.
@@ -44,7 +47,6 @@ a service told some visitors of public pages to log in; now it says "try again i
 - *Scaling by load.* It needs a metrics server, and more than one machine to be worth it.
 
 **Costs and limits:**
-- Update one service at a time, as `deploy.sh` does when one changed. With all nine replaced at the same moment on 4 processors, 3 of 7,940 requests failed.
 - One machine, and one copy of PostgreSQL, Kafka, Redis and Keycloak. When one of those restarts, the system waits for it.
 - The passwords in `k8s/kustomization.yaml` are demo values. A real cluster needs real ones, from outside the repository, and TLS.
 - The dashboard and traces of phase 6 run only with Docker Compose.

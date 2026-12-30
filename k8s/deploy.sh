@@ -34,13 +34,19 @@ echo "Databases, Kafka and Keycloak"
 kube apply -f - -l 'part notin (service, simulator)' <<<"$manifests"
 for store in $(kube get statefulset,deployment -l part=store -o name); do kube rollout status "$store" --timeout 10m; done
 
-echo "Services"
-kube apply -f - <<<"$manifests"
-for service in $(kube get deployment -l part=service -o name) deployment/driver-simulator; do
-  kube rollout status "$service" --timeout 10m || {
+services=$(sed 's/^drop-app-//' <<<"$services")
+if ! kube get deployment order-service >/dev/null 2>&1; then
+  echo "Services, all at once the first time"
+  kube apply -f - <<<"$manifests"
+fi
+for service in $services; do
+  # One after the other. All together, their starts would keep the processors so busy that a few requests fail.
+  echo "Service $service"
+  kube apply -f - -l "app=$service" <<<"$manifests"
+  kube rollout status "deployment/$service" --timeout 10m || {
     echo "The new version of $service does not start. The old one is still running. See why, and take it back:"
-    echo "  kubectl --context kind-drop -n drop logs $service --all-pods --prefix --tail 30"
-    echo "  kubectl --context kind-drop -n drop rollout undo $service"
+    echo "  kubectl --context kind-drop -n drop logs deployment/$service --all-pods --prefix --tail 30"
+    echo "  kubectl --context kind-drop -n drop rollout undo deployment/$service"
     exit 1
   }
 done

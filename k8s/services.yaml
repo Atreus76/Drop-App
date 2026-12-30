@@ -4,7 +4,7 @@
 # Two copies, so that one can crash and customers do not notice.
 apiVersion: apps/v1
 kind: Deployment
-metadata: { name: gateway, labels: { part: service } }
+metadata: { name: gateway, labels: { app: gateway, part: service } }
 spec:
   replicas: 2
   selector: { matchLabels: { app: gateway } }
@@ -27,7 +27,7 @@ spec:
 ---
 apiVersion: v1
 kind: Service
-metadata: { name: gateway, labels: { part: service } }
+metadata: { name: gateway, labels: { app: gateway, part: service } }
 spec:
   selector: { app: gateway }
   type: NodePort
@@ -36,7 +36,7 @@ spec:
 # Two copies, for the same reason. They share the work through the database and Kafka.
 apiVersion: apps/v1
 kind: Deployment
-metadata: { name: order-service, labels: { part: service } }
+metadata: { name: order-service, labels: { app: order-service, part: service } }
 spec:
   replicas: 2
   selector: { matchLabels: { app: order-service } }
@@ -56,14 +56,14 @@ spec:
 ---
 apiVersion: v1
 kind: Service
-metadata: { name: order-service, labels: { part: service } }
+metadata: { name: order-service, labels: { app: order-service, part: service } }
 spec:
   selector: { app: order-service }
   ports: [{ port: 8080, targetPort: http }]
 ---
 apiVersion: apps/v1
 kind: Deployment
-metadata: { name: restaurant-service, labels: { part: service } }
+metadata: { name: restaurant-service, labels: { app: restaurant-service, part: service } }
 spec:
   replicas: 2
   selector: { matchLabels: { app: restaurant-service } }
@@ -81,14 +81,14 @@ spec:
 ---
 apiVersion: v1
 kind: Service
-metadata: { name: restaurant-service, labels: { part: service } }
+metadata: { name: restaurant-service, labels: { app: restaurant-service, part: service } }
 spec:
   selector: { app: restaurant-service }
   ports: [{ port: 8080, targetPort: http }]
 ---
 apiVersion: apps/v1
 kind: Deployment
-metadata: { name: payment-service, labels: { part: service } }
+metadata: { name: payment-service, labels: { app: payment-service, part: service } }
 spec:
   replicas: 1
   selector: { matchLabels: { app: payment-service } }
@@ -106,14 +106,14 @@ spec:
 ---
 apiVersion: v1
 kind: Service
-metadata: { name: payment-service, labels: { part: service } }
+metadata: { name: payment-service, labels: { app: payment-service, part: service } }
 spec:
   selector: { app: payment-service }
   ports: [{ port: 8080, targetPort: http }]
 ---
 apiVersion: apps/v1
 kind: Deployment
-metadata: { name: delivery-service, labels: { part: service } }
+metadata: { name: delivery-service, labels: { app: delivery-service, part: service } }
 spec:
   replicas: 1
   selector: { matchLabels: { app: delivery-service } }
@@ -131,7 +131,7 @@ spec:
 ---
 apiVersion: v1
 kind: Service
-metadata: { name: delivery-service, labels: { part: service } }
+metadata: { name: delivery-service, labels: { app: delivery-service, part: service } }
 spec:
   selector: { app: delivery-service }
   ports: [{ port: 8080, targetPort: http }]
@@ -139,7 +139,7 @@ spec:
 # Two copies, as in phase 4: Redis passes each position to the copy that has the customer's connection.
 apiVersion: apps/v1
 kind: Deployment
-metadata: { name: tracking-service, labels: { part: service } }
+metadata: { name: tracking-service, labels: { app: tracking-service, part: service } }
 spec:
   replicas: 2
   selector: { matchLabels: { app: tracking-service } }
@@ -155,14 +155,14 @@ spec:
 ---
 apiVersion: v1
 kind: Service
-metadata: { name: tracking-service, labels: { part: service } }
+metadata: { name: tracking-service, labels: { app: tracking-service, part: service } }
 spec:
   selector: { app: tracking-service }
   ports: [{ port: 8080, targetPort: http }]
 ---
 apiVersion: apps/v1
 kind: Deployment
-metadata: { name: notification-service, labels: { part: service } }
+metadata: { name: notification-service, labels: { app: notification-service, part: service } }
 spec:
   replicas: 1
   selector: { matchLabels: { app: notification-service } }
@@ -182,14 +182,14 @@ spec:
 ---
 apiVersion: v1
 kind: Service
-metadata: { name: notification-service, labels: { part: service } }
+metadata: { name: notification-service, labels: { app: notification-service, part: service } }
 spec:
   selector: { app: notification-service }
   ports: [{ port: 8080, targetPort: http }]
 ---
 apiVersion: apps/v1
 kind: Deployment
-metadata: { name: search-service, labels: { part: service } }
+metadata: { name: search-service, labels: { app: search-service, part: service } }
 spec:
   replicas: 1
   selector: { matchLabels: { app: search-service } }
@@ -206,14 +206,14 @@ spec:
 ---
 apiVersion: v1
 kind: Service
-metadata: { name: search-service, labels: { part: service } }
+metadata: { name: search-service, labels: { app: search-service, part: service } }
 spec:
   selector: { app: search-service }
   ports: [{ port: 8080, targetPort: http }]
 ---
 apiVersion: apps/v1
 kind: Deployment
-metadata: { name: review-service, labels: { part: service } }
+metadata: { name: review-service, labels: { app: review-service, part: service } }
 spec:
   replicas: 1
   selector: { matchLabels: { app: review-service } }
@@ -230,7 +230,7 @@ spec:
 ---
 apiVersion: v1
 kind: Service
-metadata: { name: review-service, labels: { part: service } }
+metadata: { name: review-service, labels: { app: review-service, part: service } }
 spec:
   selector: { app: review-service }
   ports: [{ port: 8080, targetPort: http }]
@@ -238,7 +238,7 @@ spec:
 # Fake drivers. Never two copies at once: both would play the same drivers.
 apiVersion: apps/v1
 kind: Deployment
-metadata: { name: driver-simulator, labels: { part: simulator } }
+metadata: { name: driver-simulator, labels: { app: driver-simulator, part: simulator } }
 spec:
   replicas: 1
   strategy: { type: Recreate }
