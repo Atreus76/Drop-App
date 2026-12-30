@@ -7,7 +7,6 @@ import org.springframework.boot.http.client.ClientHttpRequestFactoryBuilder;
 import org.springframework.boot.http.client.HttpClientSettings;
 import org.springframework.data.domain.Limit;
 import org.springframework.http.HttpHeaders;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
@@ -55,13 +54,13 @@ class StuckOrders {
     }
 
     private final OrderRepository orders;
-    private final JdbcClient db;
+    private final Outbox outbox;
     private final Stuck settings;
     private final RestClient http;
 
-    StuckOrders(OrderRepository orders, JdbcClient db, DropProperties properties, RestClient.Builder builder, MeterRegistry metrics) {
+    StuckOrders(OrderRepository orders, Outbox outbox, DropProperties properties, RestClient.Builder builder, MeterRegistry metrics) {
         this.orders = orders;
-        this.db = db;
+        this.outbox = outbox;
         this.settings = properties.stuck();
         var timeout = Duration.ofMillis(800);
         this.http = builder.requestFactory(ClientHttpRequestFactoryBuilder.detect()
@@ -73,8 +72,11 @@ class StuckOrders {
     List<StuckOrder> list(String token) {
         var up = new HashMap<String, Boolean>(); // each service is asked once at most, and only if someone waits for it
         var questions = new int[1];
-        return find().stream().map(o -> new StuckOrder(o.id(), o.number(), o.restaurantName(), o.status(), o.undoing(),
-                o.stepSince(), o.paymentState(), why(o, up, questions, token), canResend(o))).toList();
+        return find().stream().map(o -> {
+            var why = why(o, up, questions, token);
+            return new StuckOrder(o.id(), o.number(), o.restaurantName(), o.status(), o.undoing(), o.stepSince(),
+                    o.paymentState(), why, why.code() != Reason.MESSAGE_NOT_SENT && o.waitsForAnAnswer());
+        }).toList();
     }
 
     private List<Order> find() {
@@ -91,7 +93,7 @@ class StuckOrders {
                     ? new Why(Reason.NOT_COLLECTED, "The kitchen is cooking, or the driver has not collected the food")
                     : new Why(Reason.NOT_DELIVERED, "The driver has the food and has not delivered it");
         }
-        if (db.sql("SELECT count(*) FROM outbox WHERE order_id = ?").param(o.id()).query(Long.class).single() > 0) {
+        if (outbox.isWaiting(o.id())) {
             return new Why(Reason.MESSAGE_NOT_SENT, "Our message is still waiting for Kafka");
         }
         var needs = switch (o.status()) {
@@ -113,14 +115,6 @@ class StuckOrders {
             }
         }
         return new Why(Reason.NO_REPLY, needs + " is up but has not answered");
-    }
-
-    private static boolean canResend(Order o) {
-        return switch (o.status()) {
-            case CHARGING, CANCELLING -> true;
-            case CONFIRMED -> o.cookingSince() == null;
-            default -> false;
-        };
     }
 
     private boolean isUp(String service) {

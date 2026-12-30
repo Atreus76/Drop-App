@@ -5,6 +5,7 @@ import { api, h, money, say } from './lib.js';
 import { follow } from './live.js';
 import { liveMap } from './map.js';
 import { rating, reviewForm, reviewsOf, showRatings } from './reviews.js';
+import { stuckPage } from './stuck.js';
 
 const app = document.getElementById('app');
 let me = null;
@@ -12,6 +13,7 @@ let sayAfterMove = null; // a message that belongs on the next page
 
 const isOwner = () => me?.roles.includes('RESTAURANT');
 const isDriver = () => me?.roles.includes('DRIVER');
+const isAdmin = () => me?.roles.includes('ADMIN');
 
 const routes = [
   [/^#\/$/, home],
@@ -23,6 +25,7 @@ const routes = [
   [/^#\/my-menu$/, menuEditor],
   [/^#\/board$/, board],
   [/^#\/drive$/, drive],
+  [/^#\/stuck$/, stuck],
 ];
 
 // Pages that follow something live set this, and it stops when the user moves on.
@@ -59,7 +62,8 @@ function header() {
       isOwner() && h('a', { href: '#/board' }, 'Orders'),
       isOwner() && h('a', { href: '#/my-menu' }, 'Edit menu'),
       isDriver() && h('a', { href: '#/drive' }, 'Deliveries'),
-      me && !isOwner() && !isDriver() && h('a', { href: '#/orders' }, 'My orders'),
+      isAdmin() && h('a', { href: '#/stuck' }, 'Stuck orders'),
+      me && !isOwner() && !isDriver() && !isAdmin() && h('a', { href: '#/orders' }, 'My orders'),
       me && h('span', {}, me.name),
       me ? h('button', { class: 'link', onclick: logout }, 'Log out') : h('button', { class: 'link', onclick: login }, 'Log in'))));
 }
@@ -471,6 +475,11 @@ async function board() {
 async function drive() {
   if (!isDriver()) return [header(), h('main', { class: 'narrow' }, h('h1', {}, 'This page is for drivers'))];
   return [header(), h('main', { class: 'narrow stack' }, await driverPage(me, every))];
+}
+
+async function stuck() {
+  if (!isAdmin()) return [header(), h('main', { class: 'narrow' }, h('h1', {}, 'This page is for admins'))];
+  return [header(), await stuckPage(every)];
 }
 
 async function menuEditor() {

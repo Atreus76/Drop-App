@@ -325,8 +325,15 @@ class OrderSaga {
     public void sendAgain(UUID orderId) {
         var order = orders.lock(orderId).orElseThrow(() ->
                 new ApiException(HttpStatus.NOT_FOUND, "ORDER_NOT_FOUND", "There is no such order."));
+        if (!order.waitsForAnAnswer()) {
+            throw new ApiException(HttpStatus.CONFLICT, "NOTHING_TO_SEND", "This order is not waiting for the answer to a message.");
+        }
+        if (outbox.isWaiting(orderId)) {
+            return; // it goes out as soon as Kafka is back, and a second one would not help
+        }
         switch (order.status()) {
             case CHARGING -> outbox.add(Topics.PAYMENT_COMMANDS, new CapturePayment(orderId));
+            case CONFIRMED -> outbox.add(Topics.RESTAURANT_COMMANDS, new StartCooking(orderId, order.driverName()));
             case CANCELLING -> {
                 switch (order.undoing()) {
                     case DRIVER -> outbox.add(Topics.DELIVERY_COMMANDS, new ReleaseDriver(orderId));
@@ -334,19 +341,9 @@ class OrderSaga {
                     case HOLD -> outbox.add(Topics.PAYMENT_COMMANDS, new CancelAuthorization(orderId));
                 }
             }
-            case CONFIRMED -> {
-                if (order.cookingSince() != null) {
-                    throw nothingToSend();
-                }
-                outbox.add(Topics.RESTAURANT_COMMANDS, new StartCooking(orderId, order.driverName()));
-            }
-            default -> throw nothingToSend();
+            default -> throw new IllegalStateException("No command for " + order.status());
         }
         log.info("Order {}: an admin sent the command of {} again", orderId, order.status());
-    }
-
-    private static ApiException nothingToSend() {
-        return new ApiException(HttpStatus.CONFLICT, "NOTHING_TO_SEND", "This order is not waiting for the answer to a message.");
     }
 
     private static Details details(Order o) {

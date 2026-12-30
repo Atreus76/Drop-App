@@ -64,6 +64,11 @@ class Outbox {
                 .update();
     }
 
+    /** Whether Kafka does not have every message of this order yet. */
+    boolean isWaiting(UUID orderId) {
+        return db.sql("SELECT EXISTS (SELECT FROM outbox WHERE order_id = ?)").param(orderId).query(Boolean.class).single();
+    }
+
     /**
      * One message at a time, in the order they were saved. Sending the next one only after Kafka has the last one
      * keeps the messages of an order in sequence even when a send fails halfway.

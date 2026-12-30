@@ -274,4 +274,13 @@ class Order {
     Instant placedAt() {
         return placedAt;
     }
+
+    /** Whether the saga has sent a command that can safely be sent again. A hold is not one: it carries the card. */
+    boolean waitsForAnAnswer() {
+        return switch (status) {
+            case CHARGING, CANCELLING -> true;
+            case CONFIRMED -> cookingSince == null;
+            default -> false;
+        };
+    }
 }

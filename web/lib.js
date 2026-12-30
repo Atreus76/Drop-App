@@ -41,7 +41,8 @@ export async function api(method, path, body, headers = {}) {
     const problem = await reply.json().catch(() => null);
     throw new ApiError(reply.status, problem ?? (reply.status === 403 ? { detail: 'Your account can’t do this.' } : null));
   }
-  return reply.status === 204 ? null : reply.json();
+  const text = await reply.text();
+  return text ? JSON.parse(text) : null;
 }
 
 let hide;
