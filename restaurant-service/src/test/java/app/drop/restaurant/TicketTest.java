@@ -2,6 +2,7 @@ package app.drop.restaurant;
 
 import app.drop.messages.DeliveryEvent.OrderPickedUp;
 import app.drop.messages.Message;
+import app.drop.messages.OrderReply.CookingStarted;
 import app.drop.messages.OrderReply.RestaurantAccepted;
 import app.drop.messages.OrderReply.RestaurantRejected;
 import app.drop.messages.OrderReply.TicketCancelled;
@@ -64,8 +65,9 @@ class TicketTest {
         answer("reject").andExpect(status().isConflict());
         answer("ready").andExpect(status().isConflict()); // not charged yet
         command(new StartCooking(order, "Quân"));
+        command(new StartCooking(order, "Quân")); // an admin sent it again
         answer("ready").andExpect(status().isNoContent());
-        expectSent(new RestaurantAccepted(order), new FoodReady(order));
+        expectSent(new RestaurantAccepted(order), new CookingStarted(order), new CookingStarted(order), new FoodReady(order));
         expectOnBoard("READY");
         http.perform(get(TICKETS).with(owner(11)))
                 .andExpect(jsonPath("$[?(@.orderId=='" + order + "')].driverName").value(contains("Quân")));
@@ -87,9 +89,10 @@ class TicketTest {
     void aCancelledTicketLeavesTheBoardAndCannotBeAccepted() throws Exception {
         command(request());
         command(new CancelTicket(order));
+        command(new CancelTicket(order)); // an admin sent it again
         http.perform(get(TICKETS).with(owner(11))).andExpect(jsonPath("$[?(@.orderId=='" + order + "')]").value(empty()));
         answer("accept").andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("TICKET_CLOSED"));
-        expectSent(new TicketCancelled(order));
+        expectSent(new TicketCancelled(order), new TicketCancelled(order));
     }
 
     @Test

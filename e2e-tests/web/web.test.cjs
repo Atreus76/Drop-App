@@ -652,3 +652,49 @@ test('W5-03 a customer orders while mails, search and reviews are down', async (
     compose('up', '-d', '--no-deps', '--no-recreate', '--wait', 'notification-service', 'search-service', 'review-service');
   }
 });
+
+test('W6-01 the admin finds a stuck order and sends its message again', async () => {
+  const configure = (after) => execFileSync('docker', ['compose', '--progress', 'quiet', 'up', '-d', '--no-deps', '--wait', 'order-service'],
+    { cwd: `${__dirname}/../..`, stdio: 'ignore', env: { ...process.env, STUCK_AFTER: after } });
+  configure('3s');
+  try {
+    await page.goto(`${HOME}/#/stuck`);
+    await page.getByRole('heading', { name: 'This page is for admins' }).or(page.locator('#username')).first().waitFor();
+    if (!await page.locator('#username').isVisible()) await page.getByRole('button', { name: 'Log in' }).or(page.getByRole('link', { name: 'Log in' })).first().click();
+    await login('admin1');
+    await page.goto(`${HOME}/#/stuck`);
+    await page.getByRole('heading', { name: 'No order is stuck' }).waitFor();
+    const item = await dish('Stuck', 50_000);
+    const placed = await api('customer1', 'POST', '/orders', { restaurantId: MINE, deliveryAddress: '24 Hàng Bài, Hà Nội', items: [{ menuItemId: item.id, quantity: 1 }] });
+    await fetch(`${HOME}/api/orders/${placed.id}/payment`, { method: 'POST', headers: { Authorization: `Bearer ${await token('customer1')}`, 'Content-Type': 'application/json' }, body: '{"paymentMethod":"pm_card_visa"}' });
+    const state = async () => (await api('customer1', 'GET', `/orders/${placed.id}`)).status;
+    const until = async (wanted) => { for (let i = 0; i < 100 && await state() !== wanted; i++) await page.waitForTimeout(200); assert.equal(await state(), wanted); };
+    await until('WAITING_RESTAURANT');
+    compose('stop', 'payment-service', 'restaurant-service');
+    await fetch(`${HOME}/api/orders/${placed.id}/cancel`, { method: 'POST', headers: { Authorization: `Bearer ${await token('customer1')}` } });
+    await page.getByRole('heading', { name: '1 order is stuck' }).waitFor({ timeout: 20000 });
+    const row = page.getByRole('row').filter({ hasText: String(placed.number) });
+    await row.filter({ hasText: 'restaurant-service is down' }).waitFor({ timeout: 20000 });
+    assert.match(await row.innerText(), /Cancelling: telling the kitchen[\s\S]*restaurant-service is down[\s\S]*On hold/);
+    await shot('stuck');
+    await page.setViewportSize({ width: 375, height: 800 });
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth) <= 375, 'the page fits a phone');
+    await shot('stuck-phone');
+    await row.getByRole('button').click();
+    await page.getByText(`Sent the message of order ${placed.number} again.`).waitFor();
+    compose('up', '-d', '--no-deps', '--no-recreate', '--wait', 'payment-service', 'restaurant-service');
+    await page.getByRole('heading', { name: 'No order is stuck' }).waitFor({ timeout: 40000 });
+    await until('CANCELLED');
+  } finally {
+    compose('up', '-d', '--no-deps', '--no-recreate', '--wait', 'payment-service', 'restaurant-service');
+    configure('2m');
+  }
+});
+
+test('W6-02 nobody else sees the list', async () => {
+  await page.goto(`${HOME}/#/orders`);
+  await login('customer1');
+  await page.goto(`${HOME}/#/stuck`);
+  await page.getByRole('heading', { name: 'This page is for admins' }).waitFor();
+  assert.equal(await page.getByRole('link', { name: 'Stuck orders' }).count(), 0);
+});

@@ -31,6 +31,7 @@ class Payment {
     private int tries;
     private int keyVersion;
     private Instant nextTryAt;
+    private String trace;
 
     protected Payment() {
     }
@@ -107,6 +108,15 @@ class Payment {
             default -> throw new IllegalStateException("Nothing to ask for " + status);
         };
         return keyVersion == 0 ? question : question + "-v" + keyVersion;
+    }
+
+    /** Remembers which trace asked for this, for {@link PaymentWorker}. */
+    void askedBy(String trace) {
+        this.trace = trace;
+    }
+
+    String trace() {
+        return trace;
     }
 
     UUID orderId() {

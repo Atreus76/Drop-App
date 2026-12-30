@@ -50,8 +50,8 @@ class PositionController {
 
     /** For delivery-service only: the gateway does not forward this. */
     @GetMapping("/internal/nearest-drivers")
-    List<UUID> nearest(@RequestParam double lat, @RequestParam double lng) {
-        return positions.nearest(lat, lng);
+    List<UUID> nearest(@RequestParam double lat, @RequestParam double lng, @RequestParam(defaultValue = "100") int limit) {
+        return positions.nearest(lat, lng, limit);
     }
 
     /** A driver acts as themselves. Only the simulator may say which driver it is playing. */

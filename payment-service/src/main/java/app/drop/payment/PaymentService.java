@@ -39,14 +39,16 @@ class PaymentService {
     private final PaymentRepository payments;
     private final Outbox outbox;
     private final Inbox inbox;
+    private final Traces traces;
     private final Duration oneTry;
     private final Duration retryDelay;
 
-    PaymentService(PaymentRepository payments, Outbox outbox, Inbox inbox, StripeProperties provider,
+    PaymentService(PaymentRepository payments, Outbox outbox, Inbox inbox, Traces traces, StripeProperties provider,
                    @Value("${drop.payment.retry-delay}") Duration retryDelay) {
         this.payments = payments;
         this.outbox = outbox;
         this.inbox = inbox;
+        this.traces = traces;
         this.retryDelay = retryDelay;
         // One try makes at most two calls. It must be over before the next one starts.
         this.oneTry = provider.connectTimeout().plus(provider.readTimeout()).multipliedBy(2).plusSeconds(5);
@@ -69,9 +71,10 @@ class PaymentService {
     private void hold(AuthorizePayment c) {
         var known = payments.lock(c.orderId());
         if (known.isEmpty()) {
-            payments.save(new Payment(c.orderId(), c.attempt(), c.amount(), c.paymentMethod()));
+            payments.save(new Payment(c.orderId(), c.attempt(), c.amount(), c.paymentMethod())).askedBy(traces.current());
         } else if (known.get().status() == Status.DECLINED && c.attempt() > known.get().attempt()) {
             known.get().hold(c.attempt(), c.paymentMethod());
+            known.get().askedBy(traces.current());
         }
         // Otherwise it is an old command, or the order was already cancelled.
     }
@@ -79,7 +82,10 @@ class PaymentService {
     private void charge(UUID orderId) {
         var payment = payments.lock(orderId).orElseThrow(() -> new IllegalArgumentException("No payment for " + orderId));
         switch (payment.status()) {
-            case HELD -> payment.charge();
+            case HELD -> {
+                payment.charge();
+                payment.askedBy(traces.current());
+            }
             case CHARGING -> { } // the answer will follow
             case CHARGED -> reply(new PaymentCaptured(orderId));
             default -> reply(new CaptureFailed(orderId, "There is no money on hold."));
@@ -90,7 +96,10 @@ class PaymentService {
         var payment = payments.lock(orderId).orElseGet(() -> payments.save(Payment.neverNeeded(orderId)));
         switch (payment.status()) {
             case HOLDING -> payment.releaseWhenKnown();
-            case HELD, CHARGE_FAILED -> payment.release();
+            case HELD, CHARGE_FAILED -> {
+                payment.release();
+                payment.askedBy(traces.current());
+            }
             case DECLINED, RELEASED -> {
                 payment.settle(Status.RELEASED);
                 reply(new AuthorizationCancelled(orderId));

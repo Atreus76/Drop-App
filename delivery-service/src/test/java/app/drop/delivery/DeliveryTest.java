@@ -62,8 +62,8 @@ class DeliveryTest {
         TrackingClient tracking(RestClient.Builder http, CircuitBreakerFactory<?, ?> breakers) {
             return new TrackingClient(http, breakers, "http://127.0.0.1:1", Duration.ofMillis(200), Duration.ofMillis(200)) {
                 @Override
-                List<UUID> nearestDrivers(Location to) {
-                    return trackingIsDown ? super.nearestDrivers(to) : List.copyOf(near); // nothing listens on port 1
+                List<UUID> nearestDrivers(Location to, int limit) {
+                    return trackingIsDown ? super.nearestDrivers(to, limit) : near.stream().limit(limit).toList(); // nothing listens on port 1
                 }
             };
         }
@@ -146,6 +146,17 @@ class DeliveryTest {
         var offline = driver();
         drivers.offline(offline);
         near.add(UUID.randomUUID()); // never went online here
+        var free = driver();
+        assign(order);
+        awaitOffer(free, order);
+    }
+
+    /** Found by the load test: 600 drivers waited at a restaurant, and nobody else ever got an offer. */
+    @Test
+    void aCrowdOfBusyDriversDoesNotHideAFreeOne() {
+        for (int i = 0; i < 150; i++) {
+            near.add(UUID.randomUUID());
+        }
         var free = driver();
         assign(order);
         awaitOffer(free, order);

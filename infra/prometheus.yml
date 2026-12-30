@@ -1,0 +1,6 @@
+# Nothing to scrape: the services send their metrics.
+global:
+  evaluation_interval: 15s
+storage:
+  tsdb:
+    out_of_order_time_window: 1m

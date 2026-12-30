@@ -26,14 +26,17 @@ class MailWorker {
     private final Customers customers;
     private final JavaMailSender mailServer;
     private final NotificationProperties properties;
+    private final Traces traces;
     private final ExecutorService threads = Executors.newFixedThreadPool(MAX);
     private final Semaphore free = new Semaphore(MAX);
 
-    MailWorker(Notifications notifications, Customers customers, JavaMailSender mailServer, NotificationProperties properties) {
+    MailWorker(Notifications notifications, Customers customers, JavaMailSender mailServer, NotificationProperties properties,
+               Traces traces) {
         this.notifications = notifications;
         this.customers = customers;
         this.mailServer = mailServer;
         this.properties = properties;
+        this.traces = traces;
     }
 
     @Scheduled(fixedDelay = 200)
@@ -46,7 +49,7 @@ class MailWorker {
             free.acquireUninterruptibly();
             threads.submit(() -> {
                 try {
-                    send(mail);
+                    traces.goOn(mail.trace(), "send mail", mail.orderId(), () -> send(mail));
                 } finally {
                     free.release();
                 }

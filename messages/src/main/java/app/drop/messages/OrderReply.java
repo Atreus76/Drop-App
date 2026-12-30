@@ -15,7 +15,8 @@ import java.util.UUID;
         @JsonSubTypes.Type(OrderReply.RestaurantRejected.class),
         @JsonSubTypes.Type(OrderReply.TicketCancelled.class),
         @JsonSubTypes.Type(OrderReply.DriverAssigned.class),
-        @JsonSubTypes.Type(OrderReply.DriverReleased.class)})
+        @JsonSubTypes.Type(OrderReply.DriverReleased.class),
+        @JsonSubTypes.Type(OrderReply.CookingStarted.class)})
 public sealed interface OrderReply extends OrderMessage {
 
     record PaymentAuthorized(UUID orderId, int attempt) implements OrderReply {
@@ -47,5 +48,9 @@ public sealed interface OrderReply extends OrderMessage {
     }
 
     record DriverReleased(UUID orderId) implements OrderReply {
+    }
+
+    /** Moves nothing. It tells a kitchen that is cooking from one that never got the message. */
+    record CookingStarted(UUID orderId) implements OrderReply {
     }
 }

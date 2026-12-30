@@ -18,12 +18,14 @@ class PaymentWorker {
 
     private final PaymentService payments;
     private final CardProvider provider;
+    private final Traces traces;
     private final ExecutorService threads = Executors.newFixedThreadPool(MAX);
     private final Semaphore free = new Semaphore(MAX);
 
-    PaymentWorker(PaymentService payments, CardProvider provider) {
+    PaymentWorker(PaymentService payments, CardProvider provider, Traces traces) {
         this.payments = payments;
         this.provider = provider;
+        this.traces = traces;
     }
 
     @Scheduled(fixedDelay = 100)
@@ -36,7 +38,7 @@ class PaymentWorker {
             free.acquireUninterruptibly();
             threads.submit(() -> {
                 try {
-                    ask(payment);
+                    traces.goOn(payment.trace(), "ask card provider", payment.orderId(), () -> ask(payment));
                 } finally {
                     free.release();
                 }

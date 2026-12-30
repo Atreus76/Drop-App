@@ -1,14 +1,18 @@
 package app.drop.search;
 
 import app.drop.messages.Topics;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.apache.kafka.clients.admin.NewTopic;
 import org.apache.kafka.common.TopicPartition;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.ApplicationListener;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.dao.TransientDataAccessException;
 import org.springframework.jdbc.CannotGetJdbcConnectionException;
+import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
 import org.springframework.kafka.config.TopicBuilder;
 import org.springframework.kafka.core.KafkaAdmin.NewTopics;
 import org.springframework.kafka.core.KafkaTemplate;
@@ -44,13 +48,14 @@ class KafkaConfig {
 
     /** Tries a failed message again after 1, 2, 4 and 8 seconds, then puts it aside so that the others can go on. */
     @Bean
-    DefaultErrorHandler errorHandler(KafkaTemplate<String, String> kafka) {
+    DefaultErrorHandler errorHandler(KafkaTemplate<String, String> kafka, MeterRegistry metrics) {
         var putAside = new DeadLetterPublishingRecoverer(kafka,
                 (record, e) -> new TopicPartition(deadLetters(record.topic()), record.partition()));
         var tries = new ExponentialBackOff(1_000, 2);
         tries.setMaxAttempts(4);
         var handler = new DefaultErrorHandler((record, e) -> {
             log.error("ALERT: message put aside in {}, key {}", deadLetters(record.topic()), record.key(), e);
+            metrics.counter("messages.dead", "topic", record.topic()).increment();
             putAside.accept(record, e);
         }, tries);
         // A message that cannot be read now cannot be read later.
@@ -69,5 +74,13 @@ class KafkaConfig {
             }
         }
         return false;
+    }
+
+    /** Counts from zero. Otherwise the first message put aside would look like a counter that always stood at one. */
+    @Bean
+    ApplicationListener<ApplicationReadyEvent> countDeadMessages(KafkaListenerEndpointRegistry listeners, MeterRegistry metrics) {
+        return ready -> listeners.getListenerContainers().stream()
+                .flatMap(l -> Stream.of(l.getContainerProperties().getTopics()))
+                .forEach(topic -> metrics.counter("messages.dead", "topic", topic));
     }
 }

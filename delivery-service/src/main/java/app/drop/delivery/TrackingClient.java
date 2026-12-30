@@ -37,9 +37,9 @@ class TrackingClient {
     }
 
     /** Nearest first. Nobody when tracking-service does not answer: the search simply tries again a second later. */
-    List<UUID> nearestDrivers(Location to) {
+    List<UUID> nearestDrivers(Location to, int limit) {
         return breaker.run(() -> http.get()
-                .uri("/internal/nearest-drivers?lat={lat}&lng={lng}", to.lat(), to.lng())
+                .uri("/internal/nearest-drivers?lat={lat}&lng={lng}&limit={limit}", to.lat(), to.lng(), limit)
                 .retrieve().body(new ParameterizedTypeReference<List<UUID>>() { }), failure -> {
             log.warn("Can't ask who is near: {}", failure.toString());
             return List.of();

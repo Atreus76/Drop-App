@@ -22,6 +22,8 @@ Amounts are whole đồng. IDs are UUIDs. Times are ISO 8601 in UTC.
 | `POST /api/restaurants/{id}/tickets/{orderId}/accept`, `/reject`, `/ready` | its owner | 204. Repeating it is fine |
 | `GET /api/payments/{orderId}` | ADMIN | 200 payment |
 | `GET /api/drivers` | ADMIN | 200 `[{id, name, status, orderId}]` |
+| `GET /api/admin/orders/stuck` | ADMIN | 200 `[stuck order]`, the longest wait first, at most 100. See [Stuck orders](#stuck-orders) |
+| `POST /api/admin/orders/{id}/resend` | ADMIN | 202. Sends the message of the current step again. Repeating it is fine |
 | `PUT /api/driver/online` | DRIVER | 200 driver view. Body `{name}` |
 | `GET /api/driver` | DRIVER | 200 driver view. Ask every 3 seconds to hear about jobs |
 | `PUT /api/tracking/position` | DRIVER | 204. Body `{lat, lng}`. Send it every 3 seconds |
@@ -134,6 +136,26 @@ notification-service dies while it sends, the mails in its hands go out up to 2 
 To make Mailpit refuse: `curl -X PUT localhost:8025/api/v1/chaos -d '{"Sender": {"ErrorCode": 451, "Probability": 100}}'`.
 To use another mail server, set `MAIL_HOST` and `MAIL_PORT`.
 
+## Stuck orders
+
+An order is stuck when it waits for a service for more than 2 minutes (`STUCK_AFTER`), when its deadline passed that long ago and nothing
+happened, or when cooking and driving take more than an hour (`STUCK_AFTER_WORK`). An order that waits for a restaurant or a driver within its deadline is not.
+
+**stuck order**: `{orderId, number, restaurantName, status, undoing, waitingSince, paymentState, why: {code, text}, canResend}`.
+`undoing` is `DRIVER`, `TICKET` or `HOLD` while `CANCELLING`, or null.
+
+| `why.code` | Meaning |
+|---|---|
+| `MESSAGE_NOT_SENT` | Our message is not in Kafka yet |
+| `SERVICE_DOWN` | The service that has to answer is down. It gets the message when it is back |
+| `PROVIDER_NO_ANSWER` | payment-service keeps asking the card provider |
+| `NO_REPLY` | The service is up and has not answered. Its message may be in a `.dead` topic |
+| `DEADLINE_MISSED` | order-service should have cancelled it |
+| `NOT_COLLECTED`, `NOT_DELIVERED` | The kitchen or the driver takes very long |
+
+Sending again works while `CHARGING`, `CANCELLING`, or `CONFIRMED` before the kitchen answered. Every service does a repeated command only once
+and answers it again. If the first message has not left yet, nothing is added.
+
 ## Errors
 
 `application/problem+json` with a stable `code` and a `detail` for people. The exceptions are 401 and a 403 for a missing
@@ -152,6 +174,7 @@ role: those have an empty body and a `WWW-Authenticate` header.
 | 409 | `PAYMENT_IN_PROGRESS`, `NOT_WAITING_FOR_PAYMENT` | A card is being checked, or the order is past that step |
 | 409 | `TOO_LATE_TO_CANCEL` | The charge is on its way or done |
 | 409 | `TICKET_CLOSED`, `ALREADY_ACCEPTED`, `NOT_COOKING` | The ticket is in another state |
+| 409 | `NOTHING_TO_SEND` | The order is not waiting for the answer to a message |
 | 409 | `HAS_JOB` | The driver wants to go offline with an offer or a job |
 | 409 | `OFFER_GONE` | The offer ran out, the order was cancelled, or the job is another driver's |
 | 409 | `NOT_ACCEPTED`, `ALREADY_ACCEPTED`, `FOOD_NOT_READY`, `NOT_PICKED_UP` | The job is at another step |

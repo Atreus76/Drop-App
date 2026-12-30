@@ -1,0 +1,79 @@
+# Adds metrics, traces and a dashboard:
+#   docker compose -f docker-compose.yml -f docker-compose.observe.yml up -d --wait
+# Local development only, like docker-compose.yml.
+
+x-observed: &observed
+  environment: &send
+    MANAGEMENT_OTLP_METRICS_EXPORT_ENABLED: "true"
+    MANAGEMENT_OTLP_METRICS_EXPORT_URL: http://prometheus:9090/api/v1/otlp/v1/metrics
+    MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: http://jaeger:4318/v1/traces
+    MANAGEMENT_TRACING_SAMPLING_PROBABILITY: ${TRACES:-1} # 0.1 traces one order in ten
+
+services:
+  gateway: *observed
+  restaurant-service: *observed
+  order-service: *observed
+  payment-service: *observed
+  delivery-service: *observed
+  tracking-service: *observed
+  notification-service: *observed
+  search-service: *observed
+  review-service: *observed
+
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    restart: unless-stopped
+    mem_limit: 512m
+    # The services send their metrics here. So none of them needs an open metrics page, and a second copy of one just appears.
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --web.enable-otlp-receiver
+      - --storage.tsdb.retention.time=3d
+    volumes:
+      - ./infra/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "127.0.0.1:9090:9090"
+
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0
+    restart: unless-stopped
+    mem_limit: 768m
+    # Keeps the newest traces in memory; the normal limit of 100,000 needs more memory than this.
+    command: --set=extensions.jaeger_storage.backends.some_storage.memory.max_traces=20000
+    ports:
+      - "127.0.0.1:16686:16686"
+
+  grafana:
+    image: grafana/grafana:13.4.1
+    restart: unless-stopped
+    mem_limit: 512m
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true" # only this computer can reach it, and only to look
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/drop.json
+    volumes:
+      - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "127.0.0.1:3000:3000"
+
+  # Only runs when asked: see load-test/README.md.
+  load-test:
+    image: grafana/k6:2.4.0
+    profiles: [load-test]
+    mem_limit: 1536m
+    command: run --quiet --log-output=stdout --log-format raw /load-test/orders.js
+    environment:
+      K6_NO_USAGE_REPORT: "true"
+      RATES: ${RATES:-1,2,4,8,16}
+      STEP: ${STEP:-60}
+    volumes:
+      - ./load-test:/load-test:ro
+
+volumes:
+  prometheus-data:

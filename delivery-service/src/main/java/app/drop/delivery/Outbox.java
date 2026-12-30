@@ -2,6 +2,9 @@ package app.drop.delivery;
 
 import app.drop.messages.Message;
 import app.drop.messages.Topics;
+import io.micrometer.core.instrument.Gauge;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -13,6 +16,8 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
@@ -35,20 +40,27 @@ class Outbox {
     private final JdbcClient db;
     private final KafkaTemplate<String, String> kafka;
     private final JsonMapper json;
+    private final Traces traces;
+    private final Timer delay;
 
-    Outbox(JdbcClient db, KafkaTemplate<String, String> kafka, JsonMapper json) {
+    Outbox(JdbcClient db, KafkaTemplate<String, String> kafka, JsonMapper json, Traces traces, MeterRegistry metrics) {
         this.db = db;
         this.kafka = kafka;
         this.json = json;
+        this.traces = traces;
+        this.delay = Timer.builder("outbox.delay").description("From saving a message to Kafka having it").register(metrics);
+        Gauge.builder("outbox.waiting", db, d -> d.sql("SELECT count(*) FROM outbox").query(Long.class).single())
+                .description("Messages that Kafka does not have yet").register(metrics);
     }
 
     /** Must run inside the transaction that makes the change; without one it fails. */
     @Transactional(propagation = Propagation.MANDATORY)
     public void add(String topic, Message message) {
-        db.sql("INSERT INTO outbox (message_id, topic, order_id, payload) VALUES (?, ?, ?, ?)")
+        db.sql("INSERT INTO outbox (message_id, topic, order_id, payload, trace) VALUES (?, ?, ?, ?, ?)")
                 .params(UUID.randomUUID(), topic, message.key(),
                         // Naming the base type makes Jackson write the "type" field.
-                        json.writerFor(Message.class).writeValueAsString(message))
+                        json.writerFor(Message.class).writeValueAsString(message),
+                        traces.current())
                 .update();
     }
 
@@ -63,11 +75,14 @@ class Outbox {
         if (!db.sql("SELECT pg_try_advisory_xact_lock(?)").param(POLLER_LOCK).query(Boolean.class).single()) {
             return;
         }
-        var waiting = db.sql("SELECT id, message_id, topic, order_id, payload FROM outbox ORDER BY id LIMIT 100")
+        var waiting = db.sql("SELECT id, message_id, topic, order_id, payload, trace, created_at FROM outbox ORDER BY id LIMIT 100")
                 .query(Row.class).list();
         for (var row : waiting) {
             var record = new ProducerRecord<>(row.topic(), row.orderId().toString(), row.payload());
             record.headers().add(Topics.MESSAGE_ID, row.messageId().toString().getBytes(UTF_8));
+            if (row.trace() != null) {
+                record.headers().add("traceparent", row.trace().getBytes(UTF_8)); // the reader continues the trace
+            }
             try {
                 kafka.send(record).get(10, TimeUnit.SECONDS);
             } catch (InterruptedException e) {
@@ -77,9 +92,10 @@ class Outbox {
                 return; // commits: what was sent before this one is gone from the outbox
             }
             db.sql("DELETE FROM outbox WHERE id = ?").param(row.id()).update();
+            delay.record(Duration.between(row.createdAt(), Instant.now()));
         }
     }
 
-    record Row(long id, UUID messageId, String topic, UUID orderId, String payload) {
+    record Row(long id, UUID messageId, String topic, UUID orderId, String payload, String trace, Instant createdAt) {
     }
 }

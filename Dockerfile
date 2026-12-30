@@ -5,5 +5,7 @@ RUN adduser -D -H app
 USER app
 WORKDIR /app
 COPY ${SERVICE}/target/${SERVICE}-*.jar app.jar
+# Besides the heap, these services need about 300 MB for classes, compiled code, threads and buffers. A container
+# that goes over its limit is killed, which the load test showed.
 # Java would remember an address for 30 seconds, also that of a copy that is gone.
-ENTRYPOINT ["java", "-XX:MaxRAMPercentage=60", "-Dsun.net.inetaddr.ttl=1", "-jar", "app.jar"]
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=33", "-Dsun.net.inetaddr.ttl=1", "-jar", "app.jar"]

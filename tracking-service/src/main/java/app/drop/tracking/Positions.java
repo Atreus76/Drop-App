@@ -27,7 +27,7 @@ class Positions {
     private static final String POSITIONS = "positions";
     private static final String SEEN = "seen";
     private static final Distance NEAR = new Distance(10, Metrics.KILOMETERS);
-    private static final int MOST = 500;
+    private static final int MOST = 5000;
     private static final Duration FORGET_AFTER = Duration.ofMinutes(10);
 
     private final StringRedisTemplate redis;
@@ -53,9 +53,9 @@ class Positions {
     }
 
     /** Drivers within 10 km who gave a sign of life, nearest first. */
-    List<UUID> nearest(double lat, double lng) {
+    List<UUID> nearest(double lat, double lng, int limit) {
         var found = redis.opsForGeo().search(POSITIONS, GeoReference.fromCoordinate(lng, lat), NEAR,
-                GeoSearchCommandArgs.newGeoSearchArgs().sortAscending().limit(MOST));
+                GeoSearchCommandArgs.newGeoSearchArgs().sortAscending().limit(Math.clamp(limit, 1, MOST)));
         var ids = found == null ? List.<String>of()
                 : found.getContent().stream().map(r -> r.getContent().getName()).toList();
         if (ids.isEmpty()) {

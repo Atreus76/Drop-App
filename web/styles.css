@@ -64,7 +64,7 @@ hr { width: 100%; border: 0; border-top: 1px solid var(--line); margin: 0; }
 .kitchen .quiet { color: #D9CBD6; }
 .kitchen .ticket .quiet { color: var(--quiet); font-size: 14px; }
 .kitchen .top { background: none; }
-.scroll { overflow-x: auto; border-radius: 14px; background: #fff; color: var(--ink); }
+.scroll { position: relative; overflow-x: auto; border-radius: 14px; background: #fff; color: var(--ink); }
 table { width: 100%; min-width: 860px; border-collapse: collapse; text-align: left; }
 th { padding: 14px 16px; font-size: 14px; font-weight: 600; color: var(--quiet); }
 td { padding: 10px 16px; border-top: 1px solid #E9E3E8; }
@@ -127,3 +127,9 @@ td .price { width: 130px; }
 .choose input:checked + label ~ label, .choose:not(:has(:checked)) label { color: #D8CFD6; }
 .choose input:focus-visible + label { outline: 3px solid var(--amber); border-radius: 8px; }
 textarea { font: inherit; color: inherit; width: 100%; padding: 12px 14px; border: 1.5px solid #9A8B96; border-radius: 10px; resize: vertical; }
+
+.stuck td { width: auto; }
+.stuck td:nth-child(1), .stuck td:nth-child(3) { white-space: nowrap; }
+.stuck td:nth-child(4) { width: 34%; }
+.stuck td .quiet { font-weight: 400; font-size: 14px; }
+.stuck button { white-space: nowrap; }

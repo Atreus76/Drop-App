@@ -304,6 +304,7 @@ The names of pages, metrics and limits follow the implementer's contract.
 | P6-23 | Compare an order's time without and with tracing | No clear difference | Tester | check |
 | P6-24 | Postgres, Kafka and Redis restart together several times | Every service answers again | Tester | check |
 | P6-25 | All tests of phase 0 to 5 again | Same results | Plan | auto |
+| P6-29 | Start the new version on a phase 5 database, with orders in six different steps and messages still waiting | Every order finishes, with the right money | Tester | check |
 | W6-01 | In the browser: the admin opens the list, on a computer and a phone | Stuck orders with step, age and reason; empty when all is well | Plan | auto |
 | W6-02 | In the browser: another role opens the admin page by its address | No data is shown | Tester | auto |
 
