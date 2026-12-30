@@ -1,4 +1,4 @@
-# Test cases: phases 0 to 6
+# Test cases: phases 0 to 7
 
 These tests treat the platform as a black box. They call the gateway of the running
 Docker Compose stack, as a real client would, and never a service directly (except to
@@ -308,6 +308,36 @@ The names of pages, metrics and limits follow the implementer's contract.
 | W6-01 | In the browser: the admin opens the list, on a computer and a phone | Stuck orders with step, age and reason; empty when all is well | Plan | auto |
 | W6-02 | In the browser: another role opens the admin page by its address | No data is shown | Tester | auto |
 
+## Phase 7: Kubernetes
+
+Done when: *you update one service while orders keep flowing.*
+
+Written before the handover, from one line of the plan: "Run it all on a local cluster".
+Names, ports and the kind of cluster follow the implementer's contract.
+
+| ID | Case | Expected | Source | How |
+|---|---|---|---|---|
+| P7-01 | Follow the written steps on a machine without a cluster | Everything becomes ready without steps that are not written down | Plan | check |
+| P7-02 | Log in, order, accept, deliver, follow the driver live, review, through the cluster's address | Works as with Docker Compose, in the browser too | Plan | auto |
+| P7-03 | **Update each service, one after another, while orders arrive every second** | No request fails and no order is lost; the money and driver checks hold | Plan | auto |
+| P7-04 | Update order-service while orders are in every step of the saga | Every order goes on from its step | Plan | auto |
+| P7-05 | Update tracking-service while customers watch the map | The page connects again by itself; positions go on | Tester | auto |
+| P7-06 | Update the gateway during requests and open connections | Running requests finish; no 502 or 503 | Tester | auto |
+| P7-07 | Is the new version really running after an update? | Every pod has the new image; no old one remains | Tester | auto |
+| P7-08 | **Update to a version that cannot start**, during orders | The old version goes on serving; the update can be taken back | Tester | auto |
+| P7-09 | Update with a change of the database | The old and the new version work side by side for that time | Tester | check |
+| P7-10 | Two copies of each service that may have two | Outbox, deadlines, offers and mails happen once, not twice | Tester | auto |
+| P7-11 | Kill a pod of each service in the middle of orders, without warning | Kubernetes replaces it; every order finishes | Plan | auto |
+| P7-12 | Restart the pods of Postgres, Kafka, Redis and Keycloak | Data and users are still there; every service answers again | Tester | auto |
+| P7-13 | Stop and start the whole cluster | Orders, menus and payments are still there | Tester | check |
+| P7-14 | A service is alive but its database is away | Not restarted again and again; it answers when the database is back | Tester | auto |
+| P7-15 | Look for passwords and keys in the files of the repository and in plain settings | Only in Secrets; only demo values in the repository | Tester | check |
+| P7-16 | Reach databases, Kafka, inner pages and `/internal` from outside the cluster | Not possible | Tester | auto |
+| P7-17 | Limits: memory of each pod, under the load of phase 6 | No pod is killed for memory | Tester | check |
+| P7-18 | The failure tests of the plan, on the cluster | Same results as with Docker Compose | Plan | auto |
+| P7-19 | Docker Compose still works, with all tests of phase 0 to 6 | Same results | Plan | auto |
+| P7-20 | Remove everything as described | Nothing of the platform remains | Tester | check |
+
 ## Later phases
 
-Kubernetes, and updating a service while orders flow, follow with phase 7.
+None. Phase 7 is the last one in the plan.
