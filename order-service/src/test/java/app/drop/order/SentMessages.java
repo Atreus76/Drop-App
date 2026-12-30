@@ -28,12 +28,12 @@ class SentMessages {
         all.add(json.readValue(record.value(), Message.class));
     }
 
-    List<Message> about(UUID orderId) {
-        return all.stream().filter(m -> m.orderId().equals(orderId)).toList();
+    List<Message> about(UUID key) {
+        return all.stream().filter(m -> m.key().equals(key)).toList();
     }
 
     ConsumerRecord<String, String> record(Message message, UUID id) {
-        var record = new ConsumerRecord<>("test", 0, 0, message.orderId().toString(),
+        var record = new ConsumerRecord<>("test", 0, 0, message.key().toString(),
                 json.writerFor(Message.class).writeValueAsString(message));
         record.headers().add(Topics.MESSAGE_ID, id.toString().getBytes(UTF_8));
         return record;

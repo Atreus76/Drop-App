@@ -4,6 +4,7 @@ import app.drop.messages.OrderEvent;
 import app.drop.messages.OrderEvent.OrderCancelled;
 import app.drop.messages.OrderEvent.OrderConfirmed;
 import app.drop.messages.OrderEvent.OrderDelivered;
+import app.drop.messages.OrderEvent.OrderOnTheWay;
 import app.drop.messages.Topics;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -49,6 +50,7 @@ class Deliveries {
                     start(e);
                 }
             }
+            case OrderOnTheWay e -> { } // the customer follows the driver since the charge
             case OrderDelivered e -> end(e.orderId());
             case OrderCancelled e -> end(e.orderId());
         }

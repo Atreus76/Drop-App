@@ -1,8 +1,8 @@
 # Messages
 
-JSON over Kafka. The classes are in `messages/`. Every message has a `type` and an `orderId`.
+JSON over Kafka. The classes are in `messages/`. Every message has a `type`, and an `orderId` or a `restaurantId`.
 
-- **Key:** the order ID, so that one topic delivers the messages of one order in sequence.
+- **Key:** that ID, so that one topic delivers the messages about one order or restaurant in sequence.
 - **Header `message-id`:** a UUID. A service that has seen it skips the message.
 - **From this computer:** `localhost:9094`.
 
@@ -12,9 +12,15 @@ JSON over Kafka. The classes are in `messages/`. Every message has a `type` and 
 | `restaurant.commands` | order | restaurant | `RequestAcceptance` {orderNumber, restaurantId, items: [{name, quantity}], answerBy}, `StartCooking` {driverName}, `CancelTicket` |
 | `delivery.commands` | order | delivery | `AssignDriver` {orderNumber, restaurantName, pickup: {lat, lng}, dropoff: {lat, lng}, deliveryAddress, driverNote}, `ReleaseDriver` |
 | `order.replies` | payment, restaurant, delivery | order | `PaymentAuthorized` {attempt}, `PaymentDeclined` {attempt, reason}, `PaymentCaptured`, `CaptureFailed` {reason}, `AuthorizationCancelled`, `RestaurantAccepted`, `RestaurantRejected`, `TicketCancelled`, `DriverAssigned` {driverId, driverName}, `DriverReleased` |
-| `order.events` | order | tracking | `OrderConfirmed` {customerId, driverId}, `OrderCancelled` {customerId, reason}, `OrderDelivered` {customerId} |
-| `restaurant.events` | restaurant | delivery | `FoodReady` |
+| `order.events` | order | tracking, notification, review | `OrderConfirmed` {customerId, driverId, details}, `OrderOnTheWay` {customerId, at, details}, `OrderDelivered` {customerId, at, details}, `OrderCancelled` {customerId, reason, details} |
+| `restaurant.events` | restaurant | delivery, search | `FoodReady`, `MenuChanged` {restaurantId, version, name, description, dishes: [{id, name, description, price, available}]} |
+| `review.events` | review | search | `RatingChanged` {restaurantId, version, average, count} |
 | `delivery.events` | delivery | order, restaurant | `OrderPickedUp` {at}, `DeliveryCompleted` {at} |
+
+**details**: `{number, restaurantId, restaurantName, total, driverName}`, so that a reader need not ask order-service.
+
+`MenuChanged` and `RatingChanged` carry the whole state. The higher `version` is the newer one. restaurant-service also announces every menu
+when it starts.
 
 Positions of drivers do not go through Kafka. They are in Redis only.
 

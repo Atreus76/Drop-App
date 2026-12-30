@@ -24,7 +24,8 @@ class SecurityConfig {
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(a -> a
                         .requestMatchers("/api/restaurants/mine", "/api/restaurants/*/tickets/**").authenticated()
-                        .requestMatchers(HttpMethod.GET, "/api/restaurants/**", "/api/delivery-fee").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/restaurants/**", "/api/delivery-fee",
+                                "/api/search", "/api/reviews", "/api/ratings").permitAll()
                         // A browser can't send a header with a WebSocket. tracking-service asks for the token as the first message.
                         .requestMatchers("/api/tracking/orders/*/live").permitAll()
                         .requestMatchers("/api/**").authenticated()

@@ -8,7 +8,7 @@ import java.util.UUID;
 @JsonSubTypes({
         @JsonSubTypes.Type(DeliveryCommand.AssignDriver.class),
         @JsonSubTypes.Type(DeliveryCommand.ReleaseDriver.class)})
-public sealed interface DeliveryCommand extends Message {
+public sealed interface DeliveryCommand extends OrderMessage {
 
     /** Find a driver, and keep trying until {@link ReleaseDriver} comes. */
     record AssignDriver(UUID orderId, long orderNumber, String restaurantName, Location pickup,

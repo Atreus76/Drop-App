@@ -9,7 +9,7 @@ import java.util.UUID;
 @JsonSubTypes({
         @JsonSubTypes.Type(DeliveryEvent.OrderPickedUp.class),
         @JsonSubTypes.Type(DeliveryEvent.DeliveryCompleted.class)})
-public sealed interface DeliveryEvent extends Message {
+public sealed interface DeliveryEvent extends OrderMessage {
 
     record OrderPickedUp(UUID orderId, Instant at) implements DeliveryEvent {
     }

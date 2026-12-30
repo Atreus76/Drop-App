@@ -38,6 +38,18 @@ spring:
         uri: ${TRACKING_SERVICE_URL:http://localhost:8091}
         predicates:
           - Path=/api/tracking/position
+      - id: notifications
+        uri: ${NOTIFICATION_SERVICE_URL:http://localhost:8085}
+        predicates:
+          - Path=/api/notifications/**
+      - id: search
+        uri: ${SEARCH_SERVICE_URL:http://localhost:8086}
+        predicates:
+          - Path=/api/search
+      - id: reviews
+        uri: ${REVIEW_SERVICE_URL:http://localhost:8087}
+        predicates:
+          - Path=/api/reviews/**,/api/ratings
 management:
   endpoint.health.probes.enabled: true
   endpoints.web.exposure.include: health

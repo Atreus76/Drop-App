@@ -4,6 +4,7 @@ import { driverPage } from './driver.js';
 import { api, h, money, say } from './lib.js';
 import { follow } from './live.js';
 import { liveMap } from './map.js';
+import { rating, reviewForm, reviewsOf, showRatings } from './reviews.js';
 
 const app = document.getElementById('app');
 let me = null;
@@ -15,6 +16,7 @@ const isDriver = () => me?.roles.includes('DRIVER');
 const routes = [
   [/^#\/$/, home],
   [/^#\/restaurants\/([\w-]+)$/, menuPage],
+  [/^#\/search\/(.+)$/, searchPage],
   [/^#\/checkout$/, checkout],
   [/^#\/orders$/, orderList],
   [/^#\/orders\/([\w-]+)$/, orderPage],
@@ -65,10 +67,50 @@ function header() {
 async function home() {
   const restaurants = await api('GET', '/restaurants');
   return [header(), h('main', { class: 'wide stack' },
-    h('h1', {}, 'Who’s cooking tonight?'),
-    h('div', { class: 'cards' }, restaurants.map((r, i) =>
-      h('a', { class: 'card', href: `#/restaurants/${r.id}` }, picture(i),
-        h('div', { class: 'card-body' }, h('h2', {}, r.name), h('p', { class: 'quiet' }, r.description))))))];
+    h('h1', {}, 'Who’s cooking tonight?'), searchForm(''), restaurantCards(restaurants))];
+}
+
+function restaurantCards(restaurants) {
+  const cards = new Map(restaurants.map((r) => [r.id, h('span')])); // where each rating goes
+  showRatings(cards);
+  return h('div', { class: 'cards' }, restaurants.map((r, i) =>
+    h('a', { class: 'card', href: `#/restaurants/${r.id}` }, picture(i),
+      h('div', { class: 'card-body' }, h('h2', {}, r.name), h('p', { class: 'quiet' }, r.description), cards.get(r.id)))));
+}
+
+function searchForm(words) {
+  const input = h('input', { type: 'search', 'aria-label': 'Search for a dish or a restaurant', placeholder: 'Phở, spring rolls, Bếp Cô Hạnh…', maxlength: 100, value: words });
+  return h('form', { class: 'search', role: 'search', onsubmit: (event) => {
+    event.preventDefault();
+    location.hash = input.value.trim() ? `#/search/${encodeURIComponent(input.value.trim())}` : '#/';
+  } }, input, h('button', { class: 'dark' }, 'Search'));
+}
+
+async function searchPage(encoded) {
+  let words = encoded;
+  try {
+    words = decodeURIComponent(encoded);
+  } catch { /* someone typed a % into the address */ }
+  words = words.slice(0, 100);
+  const page = (...content) => [header(), h('main', { class: 'wide stack' }, searchForm(words), content)];
+  let hits;
+  try {
+    hits = words.trim() ? await api('GET', `/search?q=${encodeURIComponent(words)}`) : [];
+  } catch (e) {
+    if (e.status < 500) throw e;
+    // Looking for food must not end here: the restaurants come from another service.
+    return page(h('div', {}, h('h1', {}, 'Search isn’t available right now'), h('p', { class: 'quiet' }, 'You can still pick a restaurant.')),
+      restaurantCards(await api('GET', '/restaurants')));
+  }
+  if (hits.length === 0) {
+    return page(h('div', {}, h('h1', {}, `Nothing found for “${words}”`), h('p', { class: 'quiet' }, 'Try another word, or pick a restaurant.')),
+      restaurantCards(await api('GET', '/restaurants')));
+  }
+  return page(h('h1', {}, `Found for “${words}”`), h('div', { class: 'hits' }, hits.map((r) =>
+    h('a', { class: 'panel hit', href: `#/restaurants/${r.id}` },
+      h('div', { class: 'row' }, h('h2', {}, r.name), rating(r.average, r.reviewCount)),
+      h('p', { class: 'quiet' }, r.description),
+      r.dishes.map((d) => row(d.name, d.price))))));
 }
 
 async function menuPage(id) {
@@ -108,7 +150,8 @@ async function menuPage(id) {
       h('div', { class: 'cards' }, onSale.map((item, i) => h('article', { class: 'card' }, picture(i),
         h('div', { class: 'card-body' }, h('h2', {}, item.name), h('p', { class: 'quiet' }, item.description),
           h('div', { class: 'card-foot' }, h('strong', {}, money(item.price)),
-            h('button', { class: 'soft', 'aria-label': `Add ${item.name}`, onclick: () => change(item, 1) }, 'Add'))))))),
+            h('button', { class: 'soft', 'aria-label': `Add ${item.name}`, onclick: () => change(item, 1) }, 'Add')))))),
+      reviewsOf(id)),
     side)];
 }
 
@@ -257,6 +300,7 @@ async function orderPage(id) {
   }
   const panel = h('div', { class: 'panel stack', 'aria-live': 'polite' });
   const payment = h('div', { class: 'stack' });
+  const review = h('div');
   const beside = h('div', { class: 'beside' }); // the map, while there is something to see on it
   let map = null;
   let live = null;
@@ -298,6 +342,7 @@ async function orderPage(id) {
       } }, `Hold ${money(o.total)}`));
     } else payment.replaceChildren();
     drawMap(o);
+    if (o.status === 'DELIVERED' && !review.hasChildNodes()) review.append(reviewForm(id, gone));
     if (['DELIVERED', 'CANCELLED'].includes(o.status)) clearInterval(refresh);
   }
 
@@ -333,7 +378,7 @@ async function orderPage(id) {
       if (o && !busy && !gone()) draw(o);
     });
   }
-  return [header(), h('main', { class: 'wide order' }, h('div', { class: 'stack' }, panel, payment), beside)];
+  return [header(), h('main', { class: 'wide order' }, h('div', { class: 'stack' }, panel, payment, review), beside)];
 }
 
 const COLUMNS = [

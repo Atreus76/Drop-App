@@ -16,6 +16,7 @@ class Restaurant {
     private String description;
     private double lat;
     private double lng;
+    private long menuVersion;
 
     protected Restaurant() {
     }
@@ -34,6 +35,15 @@ class Restaurant {
 
     Location location() {
         return new Location(lat, lng);
+    }
+
+    /** Goes up with every change of the menu, so that others can tell which news is newer. */
+    long menuVersion() {
+        return menuVersion;
+    }
+
+    void menuChanged() {
+        menuVersion++;
     }
 
     boolean isOwnedBy(UUID userId) {

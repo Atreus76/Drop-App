@@ -572,3 +572,83 @@ test('W4-07 the phone of the driver goes silent, and comes back', async () => {
   await deliver(o);
   await page.getByRole('heading', { name: 'Enjoy your meal' }).waitFor();
 });
+
+const { execFileSync } = require('node:child_process');
+const compose = (...args) => execFileSync('docker', ['compose', '--progress', 'quiet', ...args], { cwd: `${__dirname}/../..`, stdio: 'ignore' });
+const searchFor = async (words) => {
+  await page.getByLabel('Search for a dish or a restaurant').fill(words);
+  await page.getByRole('button', { name: 'Search' }).click();
+};
+
+test('W5-01 search for a dish, open the restaurant and add it', async () => {
+  const word = `Zx${Date.now().toString(36)}`;
+  const item = await dish(`Phở ${word}`, 65_000);
+  await page.goto(HOME);
+  await page.waitForTimeout(1500);
+  await searchFor(`pho ${word}`);
+  await page.getByRole('heading', { name: `Found for “pho ${word}”` }).waitFor();
+  assert.match(await page.locator('.hits').innerText(), new RegExp(item.name));
+  await shot('search');
+  await page.setViewportSize({ width: 375, height: 800 });
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth) <= 375);
+  await page.reload();
+  await page.locator('.hit').click();
+  await page.getByRole('button', { name: `Add ${item.name}` }).click();
+  await page.getByRole('link', { name: 'Go to checkout' }).waitFor();
+  await page.goto(HOME);
+  await searchFor('<img src=x onerror="document.title=`hacked`"> 100% _');
+  await page.getByRole('heading', { name: /Nothing found/ }).waitFor();
+  assert.ok(await page.getByRole('heading', { name: 'Bếp Cô Hạnh' }).isVisible(), 'the restaurants are still offered');
+  assert.equal(await page.title(), 'Mâm');
+  await page.goto(`${HOME}/#/search/%`); // a broken address
+  await page.getByRole('heading', { name: /Nothing found/ }).waitFor();
+});
+
+test('W5-02 review a delivered order', async () => {
+  const o = await onTheWay('Phở');
+  assert.equal(await page.getByText('How was it?').count(), 0, 'not before the delivery');
+  await deliver(o);
+  await page.getByRole('heading', { name: 'Enjoy your meal' }).waitFor();
+  await page.getByText('How was it?').waitFor({ timeout: 15000 });
+  await page.getByRole('button', { name: 'Send my review' }).click();
+  await page.getByText('Please choose from 1 to 5 stars.').waitFor();
+  await page.locator('label[for=stars-4]').click();
+  const words = `Tasty ${Date.now()} <img src=x onerror="document.title='hacked'">`;
+  await page.getByLabel(/What should others know/).fill(words);
+  await shot('review');
+  await page.setViewportSize({ width: 375, height: 800 });
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth) <= 375);
+  await page.getByRole('button', { name: 'Send my review' }).click();
+  await page.getByRole('button', { name: 'Change my review' }).waitFor();
+  await page.reload();
+  await page.getByRole('button', { name: 'Change my review' }).waitFor();
+  assert.equal(await page.locator('#stars-4').isChecked(), true);
+  await page.goto(`${HOME}/#/restaurants/${MINE}`);
+  await page.getByText(words).waitFor();
+  await shot('reviews');
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth) <= 375);
+  assert.equal(await page.title(), 'Mâm');
+  await page.goto(HOME);
+  await page.getByText(/★ \d\.\d \(\d+\)/).first().waitFor();
+});
+
+test('W5-03 a customer orders while mails, search and reviews are down', async () => {
+  compose('stop', 'notification-service', 'search-service', 'review-service');
+  try {
+    await page.goto(HOME);
+    const start = Date.now();
+    await page.getByRole('heading', { name: 'Bếp Cô Hạnh' }).waitFor();
+    assert.ok(Date.now() - start < 2000, 'the first page does not wait for the ratings');
+    await searchFor('phở');
+    await page.getByRole('heading', { name: 'Search isn’t available right now' }).waitFor();
+    await shot('search-down');
+    await page.getByRole('heading', { name: 'Bếp Cô Hạnh' }).waitFor();
+    const o = await onTheWay('Phở');
+    await deliver(o);
+    await page.getByRole('heading', { name: 'Enjoy your meal' }).waitFor();
+    await page.goto(`${HOME}/#/restaurants/${MINE}`);
+    await page.getByText('The reviews aren’t available right now.').waitFor();
+  } finally {
+    compose('up', '-d', '--no-deps', '--no-recreate', '--wait', 'notification-service', 'search-service', 'review-service');
+  }
+});

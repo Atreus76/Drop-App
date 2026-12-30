@@ -16,7 +16,7 @@ import java.util.UUID;
         @JsonSubTypes.Type(OrderReply.TicketCancelled.class),
         @JsonSubTypes.Type(OrderReply.DriverAssigned.class),
         @JsonSubTypes.Type(OrderReply.DriverReleased.class)})
-public sealed interface OrderReply extends Message {
+public sealed interface OrderReply extends OrderMessage {
 
     record PaymentAuthorized(UUID orderId, int attempt) implements OrderReply {
     }
