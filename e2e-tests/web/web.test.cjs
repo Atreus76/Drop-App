@@ -215,6 +215,7 @@ test('W1-06 the owner edits the menu, and customers see it', async () => {
   const name = `Chè ${Date.now() % 1e6}`;
   await page.getByLabel('Name of new dish').fill(name);
   await page.getByLabel('Price of new dish').fill('20,000');
+  await page.evaluate(() => { document.getElementById('message').textContent = ''; }); // of the save before
   await save.click();
   await page.getByText('Changes saved.').waitFor();
   const items = (await api('customer1', 'GET', `/restaurants/${MINE}/menu`)).items;
