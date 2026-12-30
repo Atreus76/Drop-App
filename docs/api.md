@@ -180,7 +180,7 @@ role: those have an empty body and a `WWW-Authenticate` header.
 | 409 | `NOT_ACCEPTED`, `ALREADY_ACCEPTED`, `FOOD_NOT_READY`, `NOT_PICKED_UP` | The job is at another step |
 | 422 | `RESTAURANT_NOT_FOUND`, `ITEM_NOT_ON_MENU` | The order names something that is not there |
 | 503 | `RESTAURANT_SERVICE_UNAVAILABLE` | The menu could not be read. Nothing was ordered |
-| 503 | `SERVICE_UNAVAILABLE` | The gateway could not reach a service |
+| 503 | `SERVICE_UNAVAILABLE` | The gateway could not reach a service, or the service could not reach its database |
 
 ## Tokens for tests
 

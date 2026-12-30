@@ -34,7 +34,8 @@ remove the old one in a later update. Taking an update back does not take back i
 
 The 59 were the 14 seconds of restaurant-service, when it had one copy. With two, the same kill made none of 717 requests fail. Each delivered order had one hold and one charge.
 
-**Found on the way.** tracking-service stopped when Redis needed more than a second to answer during the start. It now tries again.
+**Found on the way.** tracking-service stopped when Redis needed more than a second to answer during the start. It now tries again. And without its database,
+a service told some visitors of public pages to log in; now it says "try again in a moment".
 
 **Rejected:**
 - *Helm.* Good for giving software to others with many settings. Here there is one setup, and templates would hide it.
@@ -43,6 +44,7 @@ The 59 were the 14 seconds of restaurant-service, when it had one copy. With two
 - *Scaling by load.* It needs a metrics server, and more than one machine to be worth it.
 
 **Costs and limits:**
+- Update one service at a time, as `deploy.sh` does when one changed. With all nine replaced at the same moment on 4 processors, 3 of 7,940 requests failed.
 - One machine, and one copy of PostgreSQL, Kafka, Redis and Keycloak. When one of those restarts, the system waits for it.
 - The passwords in `k8s/kustomization.yaml` are demo values. A real cluster needs real ones, from outside the repository, and TLS.
 - The dashboard and traces of phase 6 run only with Docker Compose.
